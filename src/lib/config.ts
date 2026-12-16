@@ -11,6 +11,8 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().optional(),
+  DATABASE_SSL: z.enum(["disable", "require", "verify-full"]).default("verify-full"),
+  DATABASE_SSL_CA: z.string().default("certs/global-bundle.pem"),
   AUTH_JWT_SECRET: z.string().optional(),
   AUTH_COOKIE_NAME: z.string().default("proteus_session"),
   IDP_ISSUER: z.string().optional(),

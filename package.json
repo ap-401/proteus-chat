@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "certs:download": "node scripts/download-rds-cert.mjs",
     "db:migrate": "tsx --env-file-if-exists=.env src/server/db/migrate.ts",
     "format": "prettier --write ."
   },

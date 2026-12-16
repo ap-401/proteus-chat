@@ -7,6 +7,7 @@ import type { Message } from "@/server/models/message";
 import type { Model } from "@/server/models/model";
 import type { AccessStatus, Role, User } from "@/server/models/user";
 import type { DataStore } from "./store";
+import { databaseSslConfig } from "./ssl";
 
 interface UserRow extends QueryResultRow {
   id: string;
@@ -360,7 +361,7 @@ export function getPostgresStore(): PostgresStore {
     const pool = new Pool({
       connectionString: config.DATABASE_URL,
       max: 5,
-      ssl: config.NODE_ENV === "production" ? { rejectUnauthorized: true } : undefined,
+      ssl: databaseSslConfig(),
     });
     singleton = new PostgresStore(pool);
   }

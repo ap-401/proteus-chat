@@ -21,12 +21,24 @@ under admin-managed access and audit controls.
 ```bash
 npm install
 cp .env.example .env   # fill in IdP, AI Gateway, RDS, S3 values
+npm run certs:download # fetch the public Amazon RDS CA bundle (gitignored)
 npm run db:migrate     # apply src/server/db/migrations
 npm run dev
 ```
 
 Open http://localhost:3000. Without IdP configuration the sign-in page explains
 which environment variables are missing.
+
+### Database TLS (Amazon RDS)
+
+RDS requires encrypted connections. The default `DATABASE_SSL=verify-full`
+uses `certs/global-bundle.pem` to encrypt the connection and verify the server
+certificate and hostname. The bundle is the public Amazon RDS CA trust store,
+not a private key, but it is gitignored and downloaded with
+`npm run certs:download` so it can be refreshed as AWS rotates certificates.
+Keep `DATABASE_SSL_CA` pointed at that bundle (or your region's bundle). For a
+local Postgres without TLS, set `DATABASE_SSL=disable`; use `require` only when
+encryption is needed without certificate verification.
 
 ## Scripts
 

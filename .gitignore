@@ -38,6 +38,9 @@ credentials*.json
 service-account*.json
 secrets/
 
+# Downloaded RDS CA bundle (fetch with `npm run certs:download`)
+certs/
+
 # Test and scan output
 coverage/
 test-results/

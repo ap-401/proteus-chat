@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import { config } from "@/lib/config";
+import { databaseSslConfig } from "./ssl";
 
 /**
  * Minimal migration runner. Applies SQL files in lexical order and records
@@ -12,7 +13,10 @@ async function main(): Promise<void> {
   if (!config.DATABASE_URL) {
     throw new Error("DATABASE_URL is required to run migrations");
   }
-  const pool = new Pool({ connectionString: config.DATABASE_URL });
+  const pool = new Pool({
+    connectionString: config.DATABASE_URL,
+    ssl: databaseSslConfig(),
+  });
   try {
     await pool.query(
       `CREATE TABLE IF NOT EXISTS schema_migrations (
