@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { ChatWorkspace } from "@/components/ChatWorkspace";
 import { getServerSession } from "@/lib/auth/server";
+import { config } from "@/lib/config";
 import { toPublicModel } from "@/server/models/model";
 import { getContainer } from "@/server/container";
 import "@/styles/workspace.css";
@@ -18,10 +19,15 @@ export default async function WorkspacePage() {
     branding.getEffective(session.orgId),
   ]);
 
+  const defaultModelId = models.some((model) => model.id === config.AI_DEFAULT_MODEL)
+    ? config.AI_DEFAULT_MODEL
+    : models[0]?.id;
+
   return (
     <ChatWorkspace
       user={{ displayName: session.user.display_name, role: session.user.role }}
       models={models.map(toPublicModel)}
+      defaultModelId={defaultModelId}
       initialConversations={conversationList}
       brand={effectiveBrand.brand}
       brandFallback={effectiveBrand.fallback}

@@ -40,6 +40,45 @@ Keep `DATABASE_SSL_CA` pointed at that bundle (or your region's bundle). For a
 local Postgres without TLS, set `DATABASE_SSL=disable`; use `require` only when
 encryption is needed without certificate verification.
 
+### Provision a workspace user
+
+Sign-in is denied until the IdP user is provisioned and active (FR-002). After
+creating the user in Cognito, copy its `sub` attribute from **User pools → Users
+→ User attributes**, or with the CLI:
+
+```bash
+aws cognito-idp list-users \
+  --user-pool-id <user-pool-id> \
+  --filter 'email = "user@example.com"' \
+  --query 'Users[0].Attributes[?Name==`sub`].Value' \
+  --output text
+```
+
+Connect to the database and insert the user:
+
+```bash
+psql "host=$RDSHOST port=5432 dbname=postgres user=postgres \
+  sslmode=verify-full sslrootcert=./certs/global-bundle.pem"
+```
+
+```sql
+INSERT INTO users (id, org_id, idp_subject, email, display_name, role, access_status)
+VALUES (
+  gen_random_uuid(),
+  'default-org',            -- must match IDP_ORG_ID
+  '<cognito-sub>',
+  'user@example.com',
+  'Test User',
+  'admin',                  -- use 'user' for a non-admin
+  'active'
+)
+ON CONFLICT (org_id, idp_subject)
+DO UPDATE SET access_status = 'active', updated_at = now();
+```
+
+Retry sign-in. `access_denied` means the row is missing, the `org_id` does not
+match `IDP_ORG_ID`, or `access_status` is `revoked`.
+
 ## Scripts
 
 | Command | Purpose |
@@ -51,6 +90,41 @@ encryption is needed without certificate verification.
 | `npm test` | Contract, journey, security, and AI-behavior tests |
 | `npm run test:e2e` | Playwright smoke test |
 | `npm run db:migrate` | Apply SQL migrations |
+
+## Configuring AI models
+
+The model picker is populated from the **`models` database table**, not from
+`.env`. `src/server/db/migrations/001_init.sql` seeds the initial catalog;
+`GET /api/models` returns rows with `available = TRUE`.
+
+Add or update a model (the `id` must be an AI Gateway model identifier):
+
+```sql
+INSERT INTO models (id, display_name, provider, available)
+VALUES ('amazon/nova-pro', 'Amazon Nova Pro', 'bedrock', TRUE)
+ON CONFLICT (id) DO UPDATE SET
+  display_name = EXCLUDED.display_name,
+  provider = EXCLUDED.provider,
+  available = EXCLUDED.available;
+```
+
+Hide a model without deleting it:
+
+```sql
+UPDATE models SET available = FALSE WHERE id = 'amazon/titan-text-express';
+```
+
+The environment variables have different roles:
+
+- `AI_DEFAULT_MODEL` selects the initial model in the picker **when that model is
+  available**. It does not add a model to the catalog.
+- `AI_FALLBACK_MODELS` is the comma-separated failover order used by the AI
+  Gateway when the requested model fails before producing output. It does not
+  add models to the picker.
+- `AI_GATEWAY_API_KEY` / `AI_GATEWAY_BASE_URL` configure the gateway itself.
+
+Model-table changes appear on the next page load; no application restart is
+needed.
 
 ## Architecture
 

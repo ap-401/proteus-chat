@@ -24,6 +24,8 @@ interface ChatMessage {
 export interface ChatWorkspaceProps {
   user: { displayName: string; role: "user" | "admin" };
   models: Array<Pick<Model, "id" | "display_name" | "provider">>;
+  /** Preferred initial model (AI_DEFAULT_MODEL) when it is available. */
+  defaultModelId?: string;
   initialConversations: ConversationSummary[];
   brand: BrandConfiguration;
   brandFallback: boolean;
@@ -56,7 +58,12 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
   const [conversations, setConversations] = useState(props.initialConversations);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [modelId, setModelId] = useState(props.models[0]?.id ?? "");
+  const [modelId, setModelId] = useState(() => {
+    const preferred = props.defaultModelId;
+    return preferred && props.models.some((model) => model.id === preferred)
+      ? preferred
+      : (props.models[0]?.id ?? "");
+  });
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
