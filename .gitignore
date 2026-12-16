@@ -38,10 +38,11 @@ credentials*.json
 service-account*.json
 secrets/
 
-# Test output
+# Test and scan output
 coverage/
 test-results/
 playwright-report/
+.scans/
 
 # Tooling / OS
 *.tmp

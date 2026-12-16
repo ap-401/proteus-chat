@@ -23,8 +23,11 @@ class FakeIdp implements IdpClient {
 
 function extractCookie(setCookie: string | null, name: string): string | null {
   if (!setCookie) return null;
-  const match = new RegExp(`${name}=([^;]+)`).exec(setCookie);
-  return match ? match[1] : null;
+  for (const part of setCookie.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return null;
 }
 
 describe("journey: secure access and first AI conversation", () => {
