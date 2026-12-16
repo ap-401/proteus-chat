@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["pg"],
   outputFileTracingRoot: path.resolve(__dirname),
+  // The RDS CA bundle is downloaded at build time and read at runtime, so it
+  // must be traced into every serverless function bundle.
+  outputFileTracingIncludes: {
+    "/**/*": ["./certs/global-bundle.pem"],
+  },
 };
 
 export default nextConfig;
