@@ -1,0 +1,28 @@
+{
+  "name": "proteus-chat-cdk-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS CDK backend resources for Proteus Chat",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:local": "node scripts/deploy.mjs --detect-ip",
+    "generate:env": "node scripts/generate-env.mjs",
+    "destroy": "node scripts/destroy.mjs",
+    "clean:env": "node scripts/remove-env.mjs",
+    "clean": "node scripts/clean.mjs",
+    "clean:all": "node scripts/clean.mjs --stack --yes"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.180.0",
+    "constructs": "^10.4.2",
+    "source-map-support": "^0.5.21"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.180.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  }
+}

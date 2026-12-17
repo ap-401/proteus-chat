@@ -28,6 +28,9 @@ build/
 .env.*
 !.env.example
 .envrc
+# Backend env templates are safe to commit; generated backend env files are not.
+!backend/simulated/.env.example
+!backend/cdk/.env.example
 .npmrc
 *.pem
 *.key
@@ -40,6 +43,12 @@ secrets/
 
 # Downloaded RDS CA bundle (fetch with `npm run certs:download`)
 certs/
+
+# CDK synthesis/build output and generated deployment artifacts
+cdk.out/
+cdk.context.json
+*.outputs.json
+*.deployment.json
 
 # Test and scan output
 coverage/

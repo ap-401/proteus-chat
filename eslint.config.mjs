@@ -12,7 +12,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["scripts/**/*.mjs"],
+    files: ["scripts/**/*.mjs", "backend/**/*.mjs"],
     rules: {
       "no-console": "off",
     },

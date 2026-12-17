@@ -82,15 +82,15 @@ match `IDP_ORG_ID`, or `access_status` is `revoked`.
 
 ## Scripts
 
-| Command | Purpose |
-|---------|---------|
-| `npm run dev` | Local development server |
-| `npm run build` / `npm start` | Production build and serve |
-| `npm run typecheck` | TypeScript validation |
-| `npm run lint` | ESLint (Next.js config) |
-| `npm test` | Contract, journey, security, and AI-behavior tests |
-| `npm run test:e2e` | Playwright smoke test |
-| `npm run db:migrate` | Apply SQL migrations |
+| Command                       | Purpose                                            |
+| ----------------------------- | -------------------------------------------------- |
+| `npm run dev`                 | Local development server                           |
+| `npm run build` / `npm start` | Production build and serve                         |
+| `npm run typecheck`           | TypeScript validation                              |
+| `npm run lint`                | ESLint (Next.js config)                            |
+| `npm test`                    | Contract, journey, security, and AI-behavior tests |
+| `npm run test:e2e`            | Playwright smoke test                              |
+| `npm run db:migrate`          | Apply SQL migrations                               |
 
 ## Configuring AI models
 
@@ -151,6 +151,18 @@ tests/
   e2e/                 # Playwright smoke
   helpers/             # In-memory fakes and request helpers
 ```
+
+## Backend deployment options
+
+Use [backend/README.md](backend/README.md) to choose between:
+
+- a simulated local PostgreSQL database with sample data;
+- an AWS CDK development/test backend that generates the root `.env`; or
+- existing customer-managed RDS/Cognito/S3 resources through `.env`.
+
+Both deployment options include explicit stop/reset and cleanup instructions.
+The CDK path creates AWS resources and may incur charges; the simulated path
+requires Docker.
 
 ## Testing without cloud dependencies
 

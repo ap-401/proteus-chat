@@ -1,0 +1,15 @@
+{
+  "name": "proteus-chat-simulated-backend",
+  "private": true,
+  "description": "Local PostgreSQL backend for Proteus Chat development",
+  "scripts": {
+    "start": "docker compose up -d --wait",
+    "stop": "docker compose stop",
+    "down": "docker compose down --remove-orphans",
+    "reset": "docker compose down --volumes --remove-orphans && docker compose up -d --wait",
+    "clean": "docker compose down --volumes --remove-orphans",
+    "logs": "docker compose logs -f postgres",
+    "psql": "docker compose exec postgres psql -U postgres -d proteus",
+    "status": "docker compose ps"
+  }
+}

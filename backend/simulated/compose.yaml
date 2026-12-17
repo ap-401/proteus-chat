@@ -1,0 +1,27 @@
+name: proteus-chat-simulated
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: proteus-chat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: proteus
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "${PROTEUS_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - proteus_postgres_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+      # Use the application's real migration as the single source of schema truth.
+      - ../../src/server/db/migrations:/opt/proteus/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d proteus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  proteus_postgres_data:
+    name: proteus-chat-simulated-data
