@@ -2,6 +2,7 @@ import { config } from "@/lib/config";
 import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
 import type { DataStore } from "@/server/db/store";
 import { assertUserActive, isAdmin, type User } from "@/server/models/user";
+import { hasRole, type Role } from "./roles";
 import { verifySession } from "./jwt";
 
 export interface AuthContext {
@@ -48,6 +49,20 @@ export async function authenticate(request: Request, store: DataStore): Promise<
 export function requireAdmin(context: AuthContext): void {
   if (!isAdmin(context.user)) {
     throw new ForbiddenError("Administrator access is required");
+  }
+}
+
+/** RBAC guard for a specific set of roles. */
+export function requireRole(context: AuthContext, ...roles: Role[]): void {
+  if (!roles.includes(context.user.role)) {
+    throw new ForbiddenError("You do not have access to this capability");
+  }
+}
+
+/** RBAC guard using the role hierarchy (admin > power_user > user). */
+export function requireMinimumRole(context: AuthContext, required: Role): void {
+  if (!hasRole(context.user.role, required)) {
+    throw new ForbiddenError("You do not have access to this capability");
   }
 }
 

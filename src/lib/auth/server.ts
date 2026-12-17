@@ -4,6 +4,7 @@ import { getStore } from "@/server/db";
 import { verifySession } from "./jwt";
 import type { User } from "@/server/models/user";
 import { isUserActive } from "@/server/models/user";
+import { hasRole, type Role } from "./roles";
 
 export interface ServerSession {
   user: User;
@@ -29,5 +30,11 @@ export async function getServerSession(): Promise<ServerSession | null> {
 export async function requireServerAdmin(): Promise<ServerSession | null> {
   const session = await getServerSession();
   if (!session || session.user.role !== "admin") return null;
+  return session;
+}
+
+export async function requireServerRole(required: Role): Promise<ServerSession | null> {
+  const session = await getServerSession();
+  if (!session || !hasRole(session.user.role, required)) return null;
   return session;
 }

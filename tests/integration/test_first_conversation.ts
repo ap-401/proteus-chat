@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET as authorize } from "@/app/(auth)/authorize/route";
 import { GET as callback } from "@/app/(auth)/callback/route";
 import { POST as chat } from "@/app/api/chat/route";
+import { GET as listModels } from "@/app/api/models/route";
 import { setIdpClientForTests, type IdpClient, type IdpIdentity } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { ORG_A, ORG_B } from "../helpers/fixtures";
@@ -48,6 +49,7 @@ describe("journey: secure access and first AI conversation", () => {
         email: "alice@example.com",
         displayName: "Alice",
         orgId: ORG_A,
+        groups: ["User"],
       }),
     );
 
@@ -107,6 +109,7 @@ describe("journey: secure access and first AI conversation", () => {
         email: "revoked@example.com",
         displayName: "Revoked",
         orgId: ORG_A,
+        groups: ["User"],
       }),
     );
     const state = "fixed-state";
@@ -129,6 +132,7 @@ describe("journey: secure access and first AI conversation", () => {
         email: "unknown@example.com",
         displayName: "Unknown",
         orgId: ORG_A,
+        groups: ["User"],
       }),
     );
     const state = "fixed-state";
@@ -147,6 +151,7 @@ describe("journey: secure access and first AI conversation", () => {
         email: "alice@example.com",
         displayName: "Alice",
         orgId: ORG_A,
+        groups: ["User"],
       }),
     );
     const response = await callback(
@@ -157,6 +162,59 @@ describe("journey: secure access and first AI conversation", () => {
     expect(response.status).toBe(400);
   });
 
+  it("denies a user with no recognized Cognito group", async () => {
+    setIdpClientForTests(
+      new FakeIdp({
+        subject: "idp-alice",
+        email: "alice@example.com",
+        displayName: "Alice",
+        orgId: ORG_A,
+        groups: ["SomeOtherGroup"],
+      }),
+    );
+    const state = "fixed-state";
+    const response = await callback(
+      new NextRequest(`http://test.local/callback?code=valid-code&state=${state}`, {
+        headers: { cookie: `proteus_idp_state=${state}` },
+      }),
+    );
+    expect(response.headers.get("location")).toContain("/sign-in?error=access_denied");
+    expect(response.headers.get("set-cookie")).not.toContain(
+      `${config.AUTH_COOKIE_NAME}=ey`,
+    );
+  });
+
+  it("upgrades the local role from Cognito groups at sign-in", async () => {
+    setIdpClientForTests(
+      new FakeIdp({
+        subject: "idp-alice",
+        email: "alice@example.com",
+        displayName: "Alice",
+        orgId: ORG_A,
+        groups: ["PowerUser"],
+      }),
+    );
+    const state = "fixed-state";
+    const response = await callback(
+      new NextRequest(`http://test.local/callback?code=valid-code&state=${state}`, {
+        headers: { cookie: `proteus_idp_state=${state}` },
+      }),
+    );
+    expect(response.status).toBe(307);
+
+    const updated = await ctx.store.getUserById(ORG_A, ctx.alice.id);
+    expect(updated?.role).toBe("power_user");
+
+    const token = extractCookie(response.headers.get("set-cookie"), config.AUTH_COOKIE_NAME);
+    expect(token).toBeTruthy();
+    const modelsResponse = await listModels(
+      new Request("http://test.local/api/models", {
+        headers: { cookie: `${config.AUTH_COOKIE_NAME}=${token}` },
+      }),
+    );
+    expect(modelsResponse.status).toBe(200);
+  });
+
   it("does not let a user from another org access the workspace", async () => {
     setIdpClientForTests(
       new FakeIdp({
@@ -164,6 +222,7 @@ describe("journey: secure access and first AI conversation", () => {
         email: "mallory@example.net",
         displayName: "Mallory",
         orgId: ORG_B,
+        groups: ["Administrator"],
       }),
     );
     const state = "fixed-state";

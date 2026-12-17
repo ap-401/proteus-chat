@@ -4,6 +4,7 @@ import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
 import type { Model } from "@/server/models/model";
 import type { AccessStatus, User } from "@/server/models/user";
+import type { UsagePeriod, UsageRecord } from "@/server/models/usage";
 import type { DataStore } from "./store";
 
 /**
@@ -19,6 +20,8 @@ export class InMemoryStore implements DataStore {
   private messages = new Map<string, Message>();
   private brands = new Map<string, BrandConfiguration>();
   private audits = new Map<string, AuditRecord>();
+  private usage = new Map<string, UsageRecord>();
+  private usagePeriods = new Map<string, UsagePeriod>();
 
   seedModels(models: Model[]): void {
     for (const model of models) this.models.set(model.id, { ...model });
@@ -64,6 +67,36 @@ export class InMemoryStore implements DataStore {
     return { ...updated };
   }
 
+  async updateUserRole(
+    orgId: string,
+    id: string,
+    role: User["role"],
+  ): Promise<User | null> {
+    const user = this.users.get(id);
+    if (!user || user.org_id !== orgId) return null;
+    const updated: User = { ...user, role, updated_at: new Date().toISOString() };
+    this.users.set(id, updated);
+    return { ...updated };
+  }
+
+  async syncUserIdentity(
+    orgId: string,
+    id: string,
+    identity: { email: string; displayName: string; role: User["role"] },
+  ): Promise<User | null> {
+    const user = this.users.get(id);
+    if (!user || user.org_id !== orgId) return null;
+    const updated: User = {
+      ...user,
+      email: identity.email,
+      display_name: identity.displayName,
+      role: identity.role,
+      updated_at: new Date().toISOString(),
+    };
+    this.users.set(id, updated);
+    return { ...updated };
+  }
+
   async listAvailableModels(): Promise<Model[]> {
     return [...this.models.values()]
       .filter((m) => m.available)
@@ -71,9 +104,20 @@ export class InMemoryStore implements DataStore {
       .map((m) => ({ ...m }));
   }
 
+  async listAllModels(): Promise<Model[]> {
+    return [...this.models.values()]
+      .sort((a, b) => a.display_name.localeCompare(b.display_name))
+      .map((m) => ({ ...m }));
+  }
+
   async getModel(id: string): Promise<Model | null> {
     const model = this.models.get(id);
     return model ? { ...model } : null;
+  }
+
+  async upsertModel(model: Model): Promise<Model> {
+    this.models.set(model.id, { ...model });
+    return { ...model };
   }
 
   async createConversation(conversation: Conversation): Promise<Conversation> {
@@ -148,5 +192,79 @@ export class InMemoryStore implements DataStore {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, limit)
       .map((a) => ({ ...a }));
+  }
+
+  async createUsage(record: UsageRecord): Promise<UsageRecord> {
+    this.usage.set(record.id, { ...record });
+    return { ...record };
+  }
+
+  async getUsagePeriod(
+    orgId: string,
+    userId: string,
+    period: string,
+  ): Promise<UsagePeriod | null> {
+    const key = `${orgId}|${userId}|${period}`;
+    const existing = this.usagePeriods.get(key);
+    return existing ? { ...existing } : null;
+  }
+
+  async addUsageToPeriod(record: UsageRecord): Promise<UsagePeriod> {
+    const key = `${record.org_id}|${record.user_id}|${record.period}`;
+    const current = this.usagePeriods.get(key) ?? {
+      org_id: record.org_id,
+      user_id: record.user_id,
+      period: record.period,
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+      request_count: 0,
+    };
+    const updated: UsagePeriod = {
+      ...current,
+      input_tokens: current.input_tokens + record.input_tokens,
+      output_tokens: current.output_tokens + record.output_tokens,
+      total_tokens: current.total_tokens + record.total_tokens,
+      request_count: current.request_count + 1,
+    };
+    this.usagePeriods.set(key, updated);
+    return { ...updated };
+  }
+
+  async listUsage(orgId: string, period: string, userId?: string): Promise<UsageRecord[]> {
+    return [...this.usage.values()]
+      .filter(
+        (record) =>
+          record.org_id === orgId &&
+          record.period === period &&
+          (!userId || record.user_id === userId),
+      )
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((record) => ({ ...record }));
+  }
+
+  async consumeUsage(
+    record: UsageRecord,
+    limits: { monthlyRequests: number | null; monthlyTokens: number | null },
+  ): Promise<UsagePeriod> {
+    const current = (await this.getUsagePeriod(record.org_id, record.user_id, record.period)) ?? {
+      org_id: record.org_id,
+      user_id: record.user_id,
+      period: record.period,
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+      request_count: 0,
+    };
+    if (
+      (limits.monthlyRequests !== null && current.request_count + 1 > limits.monthlyRequests) ||
+      (limits.monthlyTokens !== null &&
+        current.total_tokens + record.total_tokens > limits.monthlyTokens)
+    ) {
+      const error = new Error("Monthly usage limit exceeded");
+      error.name = "UsageLimitExceeded";
+      throw error;
+    }
+    return this.addUsageToPeriod(record);
   }
 }

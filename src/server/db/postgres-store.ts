@@ -6,6 +6,7 @@ import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
 import type { Model } from "@/server/models/model";
 import type { AccessStatus, Role, User } from "@/server/models/user";
+import type { UsagePeriod, UsageRecord } from "@/server/models/usage";
 import type { DataStore } from "./store";
 import { databaseSslConfig } from "./ssl";
 
@@ -182,32 +183,72 @@ export class PostgresStore implements DataStore {
     return rows[0] ? mapUser(rows[0]) : null;
   }
 
-  async listAvailableModels(): Promise<Model[]> {
-    const { rows } = await this.pool.query<QueryResultRow & Model>(
-      "SELECT id, display_name, provider, available FROM models WHERE available = TRUE ORDER BY display_name ASC",
+  async updateUserRole(orgId: string, id: string, role: Role): Promise<User | null> {
+    const { rows } = await this.pool.query<UserRow>(
+      `UPDATE users SET role = $3, updated_at = now()
+       WHERE org_id = $1 AND id = $2 RETURNING *`,
+      [orgId, id, role],
     );
-    return rows.map((r) => ({
-      id: r.id,
-      display_name: r.display_name,
-      provider: r.provider,
-      available: r.available,
-    }));
+    return rows[0] ? mapUser(rows[0]) : null;
+  }
+
+  async syncUserIdentity(
+    orgId: string,
+    id: string,
+    identity: { email: string; displayName: string; role: Role },
+  ): Promise<User | null> {
+    const { rows } = await this.pool.query<UserRow>(
+      `UPDATE users SET email = $3, display_name = $4, role = $5, updated_at = now()
+       WHERE org_id = $1 AND id = $2 RETURNING *`,
+      [orgId, id, identity.email, identity.displayName, identity.role],
+    );
+    return rows[0] ? mapUser(rows[0]) : null;
+  }
+
+  async listAvailableModels(): Promise<Model[]> {
+    const models = await this.listAllModels();
+    return models.filter((model) => model.available);
+  }
+
+  async listAllModels(): Promise<Model[]> {
+    const { rows } = await this.pool.query<QueryResultRow & Model>(
+      "SELECT id, display_name, provider, available, min_role FROM models ORDER BY display_name ASC",
+    );
+    return rows.map((row) => this.mapModel(row));
   }
 
   async getModel(id: string): Promise<Model | null> {
     const { rows } = await this.pool.query<QueryResultRow & Model>(
-      "SELECT id, display_name, provider, available FROM models WHERE id = $1",
+      "SELECT id, display_name, provider, available, min_role FROM models WHERE id = $1",
       [id],
     );
     const row = rows[0];
-    return row
-      ? {
-          id: row.id,
-          display_name: row.display_name,
-          provider: row.provider,
-          available: row.available,
-        }
-      : null;
+    return row ? this.mapModel(row) : null;
+  }
+
+  async upsertModel(model: Model): Promise<Model> {
+    const { rows } = await this.pool.query<QueryResultRow & Model>(
+      `INSERT INTO models (id, display_name, provider, available, min_role)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (id) DO UPDATE SET
+         display_name = EXCLUDED.display_name,
+         provider = EXCLUDED.provider,
+         available = EXCLUDED.available,
+         min_role = EXCLUDED.min_role
+       RETURNING id, display_name, provider, available, min_role`,
+      [model.id, model.display_name, model.provider, model.available, model.min_role],
+    );
+    return this.mapModel(rows[0]);
+  }
+
+  private mapModel(row: QueryResultRow & Model): Model {
+    return {
+      id: row.id,
+      display_name: row.display_name,
+      provider: row.provider,
+      available: row.available,
+      min_role: row.min_role as Model["min_role"],
+    };
   }
 
   async createConversation(conversation: Conversation): Promise<Conversation> {
@@ -348,6 +389,98 @@ export class PostgresStore implements DataStore {
       [orgId, limit],
     );
     return rows.map(mapAudit);
+  }
+
+  // ----- AI usage -----
+
+  async createUsage(record: UsageRecord): Promise<UsageRecord> {
+    await this.pool.query(
+      `INSERT INTO ai_usage (
+         id, org_id, user_id, conversation_id, message_id, model_id,
+         input_tokens, output_tokens, total_tokens, latency_ms, period, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        record.id,
+        record.org_id,
+        record.user_id,
+        record.conversation_id,
+        record.message_id,
+        record.model_id,
+        record.input_tokens,
+        record.output_tokens,
+        record.total_tokens,
+        record.latency_ms,
+        record.period,
+        record.created_at,
+      ],
+    );
+    return { ...record };
+  }
+
+  async getUsagePeriod(
+    orgId: string,
+    userId: string,
+    period: string,
+  ): Promise<UsagePeriod | null> {
+    const { rows } = await this.pool.query<UsagePeriod>(
+      `SELECT org_id, user_id, period, input_tokens, output_tokens, total_tokens, request_count
+       FROM ai_usage_periods WHERE org_id = $1 AND user_id = $2 AND period = $3`,
+      [orgId, userId, period],
+    );
+    return rows[0] ?? null;
+  }
+
+  async addUsageToPeriod(record: UsageRecord): Promise<UsagePeriod> {
+    const { rows } = await this.pool.query<UsagePeriod>(
+      `INSERT INTO ai_usage_periods (
+         org_id, user_id, period, input_tokens, output_tokens, total_tokens, request_count
+       ) VALUES ($1,$2,$3,$4,$5,$6,1)
+       ON CONFLICT (org_id, user_id, period) DO UPDATE SET
+         input_tokens = ai_usage_periods.input_tokens + EXCLUDED.input_tokens,
+         output_tokens = ai_usage_periods.output_tokens + EXCLUDED.output_tokens,
+         total_tokens = ai_usage_periods.total_tokens + EXCLUDED.total_tokens,
+         request_count = ai_usage_periods.request_count + 1
+       RETURNING org_id, user_id, period, input_tokens, output_tokens, total_tokens, request_count`,
+      [
+        record.org_id,
+        record.user_id,
+        record.period,
+        record.input_tokens,
+        record.output_tokens,
+        record.total_tokens,
+      ],
+    );
+    return rows[0];
+  }
+
+  async listUsage(orgId: string, period: string, userId?: string): Promise<UsageRecord[]> {
+    const { rows } = await this.pool.query<UsageRecord>(
+      `SELECT id, org_id, user_id, conversation_id, message_id, model_id,
+              input_tokens, output_tokens, total_tokens, latency_ms, period, created_at
+       FROM ai_usage
+       WHERE org_id = $1 AND period = $2 AND ($3::text IS NULL OR user_id = $3)
+       ORDER BY created_at ASC`,
+      [orgId, period, userId ?? null],
+    );
+    return rows;
+  }
+
+  async consumeUsage(
+    record: UsageRecord,
+    limits: { monthlyRequests: number | null; monthlyTokens: number | null },
+  ): Promise<UsagePeriod> {
+    const current = await this.getUsagePeriod(record.org_id, record.user_id, record.period);
+    const requests = (current?.request_count ?? 0) + 1;
+    const tokens = (current?.total_tokens ?? 0) + record.total_tokens;
+    if (
+      (limits.monthlyRequests !== null && requests > limits.monthlyRequests) ||
+      (limits.monthlyTokens !== null && tokens > limits.monthlyTokens)
+    ) {
+      const error = new Error("Monthly usage limit exceeded");
+      error.name = "UsageLimitExceeded";
+      throw error;
+    }
+    return this.addUsageToPeriod(record);
   }
 }
 

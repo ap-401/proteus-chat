@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * E2E smoke configuration. Full journeys run against a deployed preview with
- * real IdP/RDS/S3/AI Gateway; the contract and journey suites under
+ * real IdP/DynamoDB/S3/AI Gateway; the contract and journey suites under
  * tests/integration/ run without cloud dependencies.
  */
 export default defineConfig({

@@ -8,33 +8,68 @@ interface AdminUser {
   id: string;
   email: string;
   display_name: string;
-  role: "user" | "admin";
+  role: "user" | "power_user" | "admin";
   access_status: "active" | "revoked";
 }
+
+const ROLES: Array<{ value: AdminUser["role"]; label: string }> = [
+  { value: "user", label: "User" },
+  { value: "power_user", label: "Power User" },
+  { value: "admin", label: "Administrator" },
+];
 
 export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
   const [users, setUsers] = useState(initialUsers);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [role, setRole] = useState<AdminUser["role"]>("user");
 
-  const setAccess = async (userId: string, status: "active" | "revoked") => {
+  const updateUser = async (userId: string, patch: Record<string, unknown>) => {
     setPendingId(userId);
     setError(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ access_status: status }),
+        body: JSON.stringify(patch),
       });
       const data = (await response.json()) as { user?: AdminUser; error?: { message?: string } };
       if (!response.ok || !data.user) {
-        throw new Error(data.error?.message ?? "The access change could not be saved.");
+        throw new Error(data.error?.message ?? "The change could not be saved.");
       }
       setUsers((current) => current.map((u) => (u.id === userId ? { ...u, ...data.user } : u)));
     } catch (changeError) {
-      setError(changeError instanceof Error ? changeError.message : "The access change failed.");
+      setError(changeError instanceof Error ? changeError.message : "The change failed.");
     } finally {
       setPendingId(null);
+    }
+  };
+
+  const createUser = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setCreating(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, display_name: displayName, role }),
+      });
+      const data = (await response.json()) as { user?: AdminUser; error?: { message?: string } };
+      if (!response.ok || !data.user) {
+        throw new Error(data.error?.message ?? "The user could not be created.");
+      }
+      setUsers((current) => [...current, data.user as AdminUser]);
+      setEmail("");
+      setDisplayName("");
+      setRole("user");
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "The user could not be created.");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -43,10 +78,49 @@ export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
       <div className="admin-section-heading">
         <div>
           <h2 id="users-heading">Users</h2>
-          <p>Review workspace membership and access status.</p>
+          <p>Manage workspace membership, Cognito role, and access status.</p>
         </div>
-        <Badge>{users.length} {users.length === 1 ? "member" : "members"}</Badge>
+        <Badge>
+          {users.length} {users.length === 1 ? "member" : "members"}
+        </Badge>
       </div>
+
+      <form className="admin-form" onSubmit={(event) => void createUser(event)}>
+        <label>
+          Email
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Display name
+          <input
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Role
+          <select
+            value={role}
+            onChange={(event) => setRole(event.target.value as AdminUser["role"])}
+          >
+            {ROLES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button type="submit" loading={creating} loadingLabel="Creating…">
+          Invite user
+        </Button>
+      </form>
+
       {error ? (
         <p role="alert" className="admin-error">
           {error}
@@ -73,7 +147,18 @@ export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
                 </td>
                 <td data-label="Email">{user.email}</td>
                 <td data-label="Role">
-                  <Badge>{user.role}</Badge>
+                  <select
+                    aria-label={`Role for ${user.display_name}`}
+                    value={user.role}
+                    disabled={pendingId === user.id}
+                    onChange={(event) => void updateUser(user.id, { role: event.target.value })}
+                  >
+                    {ROLES.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td data-label="Access">
                   <Badge tone={user.access_status === "active" ? "success" : "danger"}>
@@ -87,7 +172,7 @@ export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
                       className="admin-action-button"
                       loading={pendingId === user.id}
                       loadingLabel="Revoking…"
-                      onClick={() => void setAccess(user.id, "revoked")}
+                      onClick={() => void updateUser(user.id, { access_status: "revoked" })}
                     >
                       Revoke
                     </Button>
@@ -97,7 +182,7 @@ export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
                       className="admin-action-button"
                       loading={pendingId === user.id}
                       loadingLabel="Granting…"
-                      onClick={() => void setAccess(user.id, "active")}
+                      onClick={() => void updateUser(user.id, { access_status: "active" })}
                     >
                       Grant access
                     </Button>

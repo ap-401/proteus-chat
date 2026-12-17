@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { AdminUsers } from "@/components/AdminUsers";
 import { AuditTrail } from "@/components/AuditTrail";
 import { BrandEditor } from "@/components/BrandEditor";
+import { ModelAccess } from "@/components/ModelAccess";
+import { UsageReport } from "@/components/UsageReport";
 import { requireServerAdmin } from "@/lib/auth/server";
 import { getContainer } from "@/server/container";
 import "@/styles/admin.css";
@@ -15,8 +17,9 @@ export default async function AdminPage() {
   if (!session) redirect("/workspace");
 
   const { admin, audit, branding } = getContainer();
-  const [users, records, effectiveBrand] = await Promise.all([
+  const [users, models, records, effectiveBrand] = await Promise.all([
     admin.listUsers(session.orgId),
+    admin.listModels(),
     audit.list(session.orgId),
     branding.getEffective(session.orgId),
   ]);
@@ -39,12 +42,17 @@ export default async function AdminPage() {
       <div className="admin-heading">
         <p className="admin-eyebrow">Workspace controls</p>
         <h1>Administration</h1>
-        <p>Manage branding, user access, and your organization&apos;s security activity.</p>
+        <p>
+          Manage branding, user access, model entitlements, and your organization&apos;s AI
+          usage and security activity.
+        </p>
       </div>
 
       <div className="admin-content">
         <BrandEditor initialBrand={effectiveBrand.brand} />
+        <ModelAccess initialModels={models} />
         <AdminUsers initialUsers={users} />
+        <UsageReport />
         <AuditTrail records={records} />
       </div>
     </main>

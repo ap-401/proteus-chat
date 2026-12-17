@@ -29,6 +29,7 @@ export const POST = route(async (request: Request) => {
   const prepared = await chat.prepare({
     orgId: context.orgId,
     userId: context.user.id,
+    role: context.user.role,
     conversationId,
     modelId,
     message,

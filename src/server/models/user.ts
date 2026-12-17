@@ -1,6 +1,9 @@
 import { ForbiddenError } from "@/lib/errors";
+import { hasRole, isRole, roleFromGroups, type Role } from "@/lib/auth/roles";
 
-export type Role = "user" | "admin";
+export type { Role } from "@/lib/auth/roles";
+export { hasRole, isRole, roleFromGroups };
+
 export type AccessStatus = "active" | "revoked";
 
 /**

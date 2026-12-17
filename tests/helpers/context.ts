@@ -1,4 +1,4 @@
-import { signSession } from "@/lib/auth";
+import { InMemoryIdentityDirectory, signSession, setIdentityDirectoryForTests } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { InMemoryObjectStorage } from "@/lib/storage";
 import { InMemoryStore } from "@/server/db";
@@ -14,6 +14,7 @@ export interface TestContext {
   storage: InMemoryObjectStorage;
   alice: User;
   admin: User;
+  powerUser: User;
   bob: User;
   revoked: User;
   mallory: User;
@@ -26,7 +27,34 @@ export async function createTestContext(
   store.seedModels(TEST_MODELS);
   const gateway = new FakeAiGateway(gatewayOptions);
   const storage = new InMemoryObjectStorage();
-  const container = createContainer({ store, gateway, storage });
+  const directory = new InMemoryIdentityDirectory();
+  // Seed directory users so role/access management can be exercised without
+  // AWS credentials.
+  for (const subject of [
+    "idp-alice",
+    "idp-admin",
+    "idp-power",
+    "idp-bob",
+    "idp-revoked",
+    "idp-mallory",
+  ]) {
+    directory.users.set(subject, {
+      subject,
+      username: subject,
+      email: `${subject}@example.com`,
+      displayName: subject,
+      role:
+        subject === "idp-admin" || subject === "idp-mallory"
+          ? "admin"
+          : subject === "idp-power"
+            ? "power_user"
+            : "user",
+      enabled: true,
+      status: "CONFIRMED",
+    });
+  }
+  setIdentityDirectoryForTests(directory);
+  const container = createContainer({ store, gateway, storage, directory });
   setContainerForTests(container);
 
   const alice = makeUser({
@@ -42,6 +70,13 @@ export async function createTestContext(
     email: "admin@example.com",
     display_name: "Admin",
     role: "admin",
+  });
+  const powerUser = makeUser({
+    org_id: ORG_A,
+    idp_subject: "idp-power",
+    email: "power@example.com",
+    display_name: "Power User",
+    role: "power_user",
   });
   const bob = makeUser({
     org_id: ORG_A,
@@ -66,11 +101,22 @@ export async function createTestContext(
     role: "admin",
   });
 
-  for (const user of [alice, admin, bob, revoked, mallory]) {
+  for (const user of [alice, admin, powerUser, bob, revoked, mallory]) {
     await store.createUser(user);
   }
 
-  return { container, store, gateway, storage, alice, admin, bob, revoked, mallory };
+  return {
+    container,
+    store,
+    gateway,
+    storage,
+    alice,
+    admin,
+    powerUser,
+    bob,
+    revoked,
+    mallory,
+  };
 }
 
 export async function sessionToken(user: User): Promise<string> {

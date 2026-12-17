@@ -19,27 +19,27 @@ const deployment = existsSync(deploymentFile)
 const region = args.region
   ? String(args.region)
   : (process.env.AWS_REGION ?? deployment.region ?? "us-east-1");
-const cdkDirectory = cdkDir;
 const profileName = args.profile ?? deployment.profile;
 const profile = profileName ? ["--profile", String(profileName)] : [];
 const regionArgs = region ? ["--region", String(region)] : [];
 const context = [
   "--context",
-  `stackName=${name}`,
-  "--context",
   `appUrl=${String(deployment.appUrl ?? "http://localhost:3000")}`,
   "--context",
   `retainData=${deployment.retainData ? "true" : "false"}`,
 ];
-if (deployment.allowedCidr) {
-  context.push("--context", `allowedCidr=${deployment.allowedCidr}`);
-}
 if (deployment.domainPrefix) {
   context.push("--context", `domainPrefix=${deployment.domainPrefix}`);
 }
+if (deployment.vercelTeamSlug) {
+  context.push("--context", `vercelTeamSlug=${deployment.vercelTeamSlug}`);
+}
+if (deployment.vercelProjectName) {
+  context.push("--context", `vercelProjectName=${deployment.vercelProjectName}`);
+}
 
 run("npx", ["cdk", "destroy", "--force", ...context, ...profile, ...regionArgs], {
-  cwd: cdkDirectory,
+  cwd: cdkDir,
   env: { CDK_DEFAULT_REGION: region },
 });
 

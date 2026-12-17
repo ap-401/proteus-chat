@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import {
@@ -21,23 +21,6 @@ const outputsFile = args["outputs-file"]
   : path.join(cdkDir, `${name}.outputs.json`);
 const outputs = stackOutputs(outputsFile, name);
 
-const secret = JSON.parse(
-  run(
-    "aws",
-    [
-      "secretsmanager",
-      "get-secret-value",
-      "--secret-id",
-      outputs.DatabaseSecretArn,
-      "--query",
-      "SecretString",
-      "--output",
-      "text",
-      ...awsArgs(args),
-    ],
-    { capture: true },
-  ).stdout.trim(),
-);
 const clientSecret = run(
   "aws",
   [
@@ -62,21 +45,12 @@ function envValue(value) {
 }
 
 const oldEnv = readDotEnv();
-const dbUser = encodeURIComponent(secret.username);
-const dbPassword = encodeURIComponent(secret.password);
-const databaseUrl = `postgresql://${dbUser}:${dbPassword}@${outputs.DatabaseHost}:${outputs.DatabasePort}/${outputs.DatabaseName}`;
 const authSecret = oldEnv.AUTH_JWT_SECRET?.trim() || randomBytes(48).toString("base64url");
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 
 if (existsSync(rootEnvPath)) {
-  const current = readFileSync(rootEnvPath, "utf8");
-  if (!current.includes(generatedMarker)) {
-    const backup = `${rootEnvPath}.backup-${timestamp}`;
-    copyFileSync(rootEnvPath, backup);
-    console.log(`Backed up the existing .env to ${path.basename(backup)}`);
-  } else {
-    copyFileSync(rootEnvPath, `${rootEnvPath}.backup-${timestamp}`);
-  }
+  copyFileSync(rootEnvPath, `${rootEnvPath}.backup-${timestamp}`);
+  console.log(`Backed up the existing .env to .env.backup-${timestamp}`);
 }
 
 const lines = [
@@ -84,17 +58,11 @@ const lines = [
   `# Stack: ${name}; generated at ${new Date().toISOString()}`,
   "# Re-run `npm run backend:cdk:generate-env` after stack updates.",
   "",
-  "# --- Database (Amazon RDS Postgres system of record) ---",
-  `DATABASE_URL=${envValue(databaseUrl)}`,
-  "# Use the RDS CA bundle recommended by README.md for production.",
-  "DATABASE_SSL=verify-full",
-  "DATABASE_SSL_CA=certs/global-bundle.pem",
-  "",
   "# --- Stateless session JWT ---",
   `AUTH_JWT_SECRET=${envValue(authSecret)}`,
   "AUTH_COOKIE_NAME=proteus_session",
   "",
-  "# --- Enterprise IdP federation (Amazon Cognito User Pool) ---",
+  "# --- Amazon Cognito (groups are the source of truth for roles) ---",
   `IDP_ISSUER=${envValue(outputs.IdpIssuer)}`,
   `IDP_CLIENT_ID=${envValue(outputs.UserPoolClientId)}`,
   `IDP_CLIENT_SECRET=${envValue(clientSecret)}`,
@@ -103,6 +71,11 @@ const lines = [
   `IDP_TOKEN_ENDPOINT=${envValue(outputs.IdpTokenEndpoint)}`,
   `IDP_JWKS_URI=${envValue(outputs.IdpJwksUri)}`,
   `IDP_ORG_ID=${envValue(outputs.OrgId)}`,
+  `COGNITO_USER_POOL_ID=${envValue(outputs.UserPoolId)}`,
+  "",
+  "# --- DynamoDB (serverless data plane; no database password) ---",
+  `DYNAMODB_TABLE=${envValue(outputs.DynamoTableName)}`,
+  "DATA_STORE=dynamodb",
   "",
   "# --- Vercel AI Gateway (fill in before chatting) ---",
   `AI_GATEWAY_API_KEY=${envValue(oldEnv.AI_GATEWAY_API_KEY ?? "")}`,
@@ -118,8 +91,15 @@ const lines = [
   `DATA_RESIDENCY_REGION=${envValue(
     outputs.AwsRegion ?? oldEnv.DATA_RESIDENCY_REGION ?? "us-east-1",
   )}`,
+  ...(outputs.AwsRoleArn
+    ? [
+        "",
+        "# --- Vercel OIDC workload identity (no long-lived AWS keys) ---",
+        `AWS_ROLE_ARN=${envValue(outputs.AwsRoleArn)}`,
+      ]
+    : []),
   "",
 ];
 writeFileSync(rootEnvPath, lines.join("\n"), { mode: 0o600 });
 console.log(`Wrote ${rootEnvPath} for stack ${name}.`);
-console.log("Next: npm run certs:download && npm run db:migrate && npm run dev");
+console.log("Next: npm run dev");

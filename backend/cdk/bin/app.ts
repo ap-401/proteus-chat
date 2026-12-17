@@ -11,5 +11,5 @@ const env = {
 
 new ProteusBackendStack(app, app.node.tryGetContext("stackName") ?? "ProteusChatBackend", {
   env,
-  description: "Proteus Chat development backend: RDS PostgreSQL, S3, and Cognito",
+  description: "Proteus Chat serverless backend: DynamoDB, S3, and Cognito",
 });

@@ -25,7 +25,7 @@ async function main(): Promise<void> {
        )`,
     );
     const dir = path.join(process.cwd(), "src/server/db/migrations");
-    const files = ["001_init.sql"];
+    const files = ["001_init.sql", "002_usage_and_model_roles.sql"];
     for (const file of files) {
       const { rows } = await pool.query(
         "SELECT filename FROM schema_migrations WHERE filename = $1",

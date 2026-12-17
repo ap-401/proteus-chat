@@ -1,49 +1,47 @@
 import * as cdk from "aws-cdk-lib";
 import * as cognito from "aws-cdk-lib/aws-cognito";
-import * as ec2 from "aws-cdk-lib/aws-ec2";
-import * as rds from "aws-cdk-lib/aws-rds";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import type { Construct } from "constructs";
-import { normalizeAppUrl, parseBoolean, validateCidr } from "./config";
+import { normalizeAppUrl, parseBoolean } from "./config";
 
 /**
- * Development/test backend for Proteus Chat.
+ * Serverless Proteus Chat backend.
  *
- * The database is publicly addressable only so a developer can connect from a
- * workstation, but its security group has no inbound rules unless allowedCidr
- * is supplied. For production, prefer private subnets and the existing-resource
- * configuration path in backend/README.md.
+ * - DynamoDB on-demand table for application data (no database password).
+ * - S3 for brand artifacts.
+ * - Cognito groups as the source of truth for application roles.
+ * - Optional IAM role trusted by Vercel OIDC; no static AWS access keys.
  */
 export class ProteusBackendStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
     const appUrl = normalizeAppUrl(this.node.tryGetContext("appUrl") ?? "http://localhost:3000");
-    const allowedCidr = this.node.tryGetContext("allowedCidr") as string | undefined;
     const retainData = parseBoolean(this.node.tryGetContext("retainData"));
     const removalPolicy = retainData ? cdk.RemovalPolicy.RETAIN : cdk.RemovalPolicy.DESTROY;
 
-    const vpc = new ec2.Vpc(this, "Vpc", {
-      maxAzs: 2,
-      natGateways: 0,
-      subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 24 }],
+    const table = new dynamodb.Table(this, "WorkspaceTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: retainData,
+      removalPolicy,
+    });
+    table.addGlobalSecondaryIndex({
+      indexName: "GSI1",
+      partitionKey: { name: "gsi1pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "gsi1sk", type: dynamodb.AttributeType.STRING },
+    });
+    table.addGlobalSecondaryIndex({
+      indexName: "GSI2",
+      partitionKey: { name: "gsi2pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "gsi2sk", type: dynamodb.AttributeType.STRING },
     });
 
-    const databaseSecurityGroup = new ec2.SecurityGroup(this, "DatabaseSecurityGroup", {
-      vpc,
-      description: "Proteus Chat development database access",
-      allowAllOutbound: false,
-    });
-    if (allowedCidr) {
-      validateCidr(allowedCidr);
-      databaseSecurityGroup.addIngressRule(
-        ec2.Peer.ipv4(allowedCidr),
-        ec2.Port.tcp(5432),
-        "Allow PostgreSQL from the configured developer CIDR only",
-      );
-    }
-
-    const database = this.createDatabase(vpc, databaseSecurityGroup, retainData, removalPolicy);
     const bucket = new s3.Bucket(this, "Artifacts", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -52,6 +50,7 @@ export class ProteusBackendStack extends cdk.Stack {
       removalPolicy,
       autoDeleteObjects: !retainData,
     });
+
     const userPool = this.createUserPool(removalPolicy);
     const domainPrefix =
       (this.node.tryGetContext("domainPrefix") as string | undefined) ??
@@ -69,44 +68,18 @@ export class ProteusBackendStack extends cdk.Stack {
       },
     });
 
+    this.createGroups(userPool);
+    const runtimeRole = this.createVercelRuntimeRole({ table, bucket, userPool });
+
     this.createOutputs({
       appUrl,
       redirectUri,
-      database,
+      table,
       bucket,
       userPool,
       userPoolClient,
       domain,
-      databaseSecurityGroup,
-    });
-  }
-
-  private createDatabase(
-    vpc: ec2.Vpc,
-    securityGroup: ec2.SecurityGroup,
-    retainData: boolean,
-    removalPolicy: cdk.RemovalPolicy,
-  ) {
-    return new rds.DatabaseInstance(this, "Database", {
-      engine: rds.DatabaseInstanceEngine.postgres({
-        version: rds.PostgresEngineVersion.VER_16_6,
-      }),
-      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
-      vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
-      publiclyAccessible: true,
-      securityGroups: [securityGroup],
-      credentials: rds.Credentials.fromGeneratedSecret("postgres"),
-      databaseName: "proteus",
-      port: 5432,
-      allocatedStorage: 20,
-      maxAllocatedStorage: 100,
-      storageEncrypted: true,
-      backupRetention: cdk.Duration.days(retainData ? 7 : 1),
-      deletionProtection: retainData,
-      multiAz: false,
-      removalPolicy,
-      deleteAutomatedBackups: !retainData,
+      runtimeRole,
     });
   }
 
@@ -127,26 +100,103 @@ export class ProteusBackendStack extends cdk.Stack {
       removalPolicy,
     });
   }
+  private createGroups(userPool: cognito.UserPool): void {
+    const groups: Array<{ id: string; name: string; precedence: number; description: string }> = [
+      {
+        id: "Administrator",
+        name: "Administrator",
+        precedence: 0,
+        description: "Full administration",
+      },
+      {
+        id: "PowerUser",
+        name: "PowerUser",
+        precedence: 1,
+        description: "Premium models and higher limits",
+      },
+      {
+        id: "User",
+        name: "User",
+        precedence: 2,
+        description: "Standard workspace access",
+      },
+    ];
+    for (const group of groups) {
+      new cognito.CfnUserPoolGroup(this, `Group${group.id}`, {
+        userPoolId: userPool.userPoolId,
+        groupName: group.name,
+        precedence: group.precedence,
+        description: group.description,
+      });
+    }
+  }
+
+  private createVercelRuntimeRole(input: {
+    table: dynamodb.Table;
+    bucket: s3.Bucket;
+    userPool: cognito.UserPool;
+  }): iam.Role | null {
+    const teamSlug = this.node.tryGetContext("vercelTeamSlug") as string | undefined;
+    if (!teamSlug) return null;
+    const projectName =
+      (this.node.tryGetContext("vercelProjectName") as string | undefined) ?? "proteus-chat";
+    const issuer = `oidc.vercel.com/${teamSlug}`;
+    const audience = `https://vercel.com/${teamSlug}`;
+
+    const provider = new iam.OpenIdConnectProvider(this, "VercelOidc", {
+      url: `https://${issuer}`,
+      clientIds: [audience],
+    });
+
+    const role = new iam.Role(this, "VercelRuntimeRole", {
+      description: "Assumed by the Vercel production deployment through OIDC",
+      assumedBy: new iam.OpenIdConnectPrincipal(provider, {
+        StringEquals: {
+          [`${issuer}:aud`]: audience,
+          [`${issuer}:sub`]: `owner:${teamSlug}:project:${projectName}:environment:production`,
+        },
+      }),
+    });
+
+    input.table.grantReadWriteData(role);
+    input.bucket.grantReadWrite(role);
+
+    const userPoolArn = `arn:${cdk.Aws.PARTITION}:cognito-idp:${this.region}:${this.account}:userpool/${input.userPool.userPoolId}`;
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          "cognito-idp:AdminCreateUser",
+          "cognito-idp:AdminGetUser",
+          "cognito-idp:AdminEnableUser",
+          "cognito-idp:AdminDisableUser",
+          "cognito-idp:AdminAddUserToGroup",
+          "cognito-idp:AdminRemoveUserFromGroup",
+          "cognito-idp:AdminUserGlobalSignOut",
+          "cognito-idp:AdminListGroupsForUser",
+          "cognito-idp:ListUsers",
+        ],
+        resources: [userPoolArn],
+      }),
+    );
+    return role;
+  }
 
   private createOutputs(input: {
     appUrl: string;
     redirectUri: string;
-    database: rds.DatabaseInstance;
+    table: dynamodb.Table;
     bucket: s3.Bucket;
     userPool: cognito.UserPool;
     userPoolClient: cognito.UserPoolClient;
     domain: cognito.UserPoolDomain;
-    databaseSecurityGroup: ec2.SecurityGroup;
+    runtimeRole: iam.Role | null;
   }) {
     const issuer = `https://cognito-idp.${this.region}.amazonaws.com/${input.userPool.userPoolId}`;
     const outputs: Record<string, string> = {
       AppUrl: input.appUrl,
       AwsRegion: this.region,
       OrgId: "default-org",
-      DatabaseHost: input.database.dbInstanceEndpointAddress,
-      DatabasePort: input.database.dbInstanceEndpointPort,
-      DatabaseName: "proteus",
-      DatabaseSecretArn: input.database.secret!.secretArn,
+      DynamoTableName: input.table.tableName,
       BucketName: input.bucket.bucketName,
       UserPoolId: input.userPool.userPoolId,
       UserPoolClientId: input.userPoolClient.userPoolClientId,
@@ -155,7 +205,7 @@ export class ProteusBackendStack extends cdk.Stack {
       IdpTokenEndpoint: `${input.domain.baseUrl()}/oauth2/token`,
       IdpJwksUri: `${issuer}/.well-known/jwks.json`,
       IdpRedirectUri: input.redirectUri,
-      DatabaseSecurityGroupId: input.databaseSecurityGroup.securityGroupId,
+      ...(input.runtimeRole ? { AwsRoleArn: input.runtimeRole.roleArn } : {}),
     };
     for (const [name, value] of Object.entries(outputs)) {
       new cdk.CfnOutput(this, name, { value });

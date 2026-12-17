@@ -6,7 +6,12 @@ import { AppError } from "@/lib/errors";
  * Generic enterprise IdP federation (Okta / Entra / LDAP-backed OIDC).
  *
  * The protocol is a configuration concern (research D6); the application only
- * needs a validated subject. No workspace-local password exists.
+ * needs a validated subject and its group claims. No workspace-local password
+ * exists.
+ *
+ * For Amazon Cognito, group membership is delivered in the ID token's
+ * `cognito:groups` claim. The claim is read from the token that was just
+ * verified above; no AWS SDK call or additional OAuth scope is required.
  */
 
 export interface IdpIdentity {
@@ -14,6 +19,8 @@ export interface IdpIdentity {
   email: string;
   displayName: string;
   orgId: string;
+  /** Cognito group names (or equivalent IdP groups) from the verified token. */
+  groups: string[];
 }
 
 export interface IdpClient {
@@ -26,6 +33,12 @@ interface OidcDiscovery {
   token_endpoint: string;
   jwks_uri: string;
   issuer: string;
+}
+
+function readGroups(payload: Record<string, unknown>): string[] {
+  const raw = payload["cognito:groups"];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((value): value is string => typeof value === "string");
 }
 
 export class OidcIdpClient implements IdpClient {
@@ -127,6 +140,7 @@ export class OidcIdpClient implements IdpClient {
         (typeof payload.preferred_username === "string" && payload.preferred_username) ||
         "User",
       orgId: orgClaim,
+      groups: readGroups(payload),
     };
   }
 }

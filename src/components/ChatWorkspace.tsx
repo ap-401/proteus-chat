@@ -34,7 +34,7 @@ interface ChatMessage {
 }
 
 export interface ChatWorkspaceProps {
-  user: { displayName: string; role: "user" | "admin" };
+  user: { displayName: string; role: "user" | "power_user" | "admin" };
   models: Array<Pick<Model, "id" | "display_name" | "provider">>;
   /** Preferred initial model (AI_DEFAULT_MODEL) when it is available. */
   defaultModelId?: string;

@@ -1,5 +1,9 @@
 import { getAiGateway, type AiGateway } from "@/lib/ai-gateway";
 import { getObjectStorage, type ObjectStorage } from "@/lib/storage";
+import {
+  getIdentityDirectory,
+  type IdentityDirectory,
+} from "@/lib/auth/directory";
 import { getStore, type DataStore } from "@/server/db";
 import { AdminService } from "./services/admin-service";
 import { AuditService } from "./services/audit-service";
@@ -15,6 +19,7 @@ export interface Container {
   store: DataStore;
   gateway: AiGateway;
   storage: ObjectStorage;
+  directory: IdentityDirectory;
   audit: AuditService;
   chat: ChatService;
   conversations: ConversationService;
@@ -26,6 +31,7 @@ export interface ContainerOverrides {
   store?: DataStore;
   gateway?: AiGateway;
   storage?: ObjectStorage;
+  directory?: IdentityDirectory;
 }
 
 const lazyStorage: ObjectStorage = {
@@ -33,20 +39,31 @@ const lazyStorage: ObjectStorage = {
   getObject: (key) => getObjectStorage().getObject(key),
 };
 
+// Lazy: constructing the Cognito SDK client requires COGNITO_USER_POOL_ID.
+// Only admin user-management operations should resolve it.
+const lazyDirectory: IdentityDirectory = {
+  listUsers: () => getIdentityDirectory().listUsers(),
+  createUser: (input) => getIdentityDirectory().createUser(input),
+  setRole: (subject, role) => getIdentityDirectory().setRole(subject, role),
+  setEnabled: (subject, enabled) => getIdentityDirectory().setEnabled(subject, enabled),
+};
+
 export function createContainer(overrides: ContainerOverrides = {}): Container {
   const store = overrides.store ?? getStore();
   const gateway = overrides.gateway ?? getAiGateway();
   const storage = overrides.storage ?? lazyStorage;
+  const directory = overrides.directory ?? lazyDirectory;
   const audit = new AuditService(store);
   return {
     store,
     gateway,
     storage,
+    directory,
     audit,
     chat: new ChatService({ store, gateway, audit }),
     conversations: new ConversationService(store),
     branding: new BrandingService(store, storage, audit),
-    admin: new AdminService(store, audit),
+    admin: new AdminService(store, audit, directory),
   };
 }
 

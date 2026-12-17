@@ -1,6 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { authSecret, config } from "@/lib/config";
-import type { Role } from "@/server/models/user";
+import { isRole, type Role } from "@/lib/auth/roles";
 
 const ISSUER = "proteus-chat";
 const AUDIENCE = "proteus-workspace";
@@ -44,7 +44,7 @@ export async function verifySession(token: string): Promise<SessionClaims | null
     if (
       typeof payload.sub !== "string" ||
       typeof payload.org_id !== "string" ||
-      (payload.role !== "user" && payload.role !== "admin")
+      !isRole(payload.role)
     ) {
       return null;
     }

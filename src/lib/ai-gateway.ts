@@ -36,11 +36,20 @@ export interface ChatCompletion {
   latencyMs: number;
 }
 
+export interface GatewayAttribution {
+  /** Stable internal user ID (never email/name). */
+  userId: string;
+  orgId: string;
+  /** Low-cardinality tags for AI Gateway custom reporting. */
+  tags: string[];
+}
+
 export interface StreamChatInput {
   modelId: string;
   messages: AiMessage[];
   onToken?: (token: string) => void;
   signal?: AbortSignal;
+  attribution?: GatewayAttribution;
 }
 
 export interface AiGateway {
@@ -61,6 +70,21 @@ export type GatewayAttempt = (
   modelId: string,
   input: StreamChatInput,
 ) => Promise<ChatCompletion>;
+
+/**
+ * Build the AI Gateway reporting tags. Gateway allows at most 10 tags per
+ * request; reserve two slots for org and environment and cap feature tags.
+ */
+export function buildGatewayTags(
+  attribution: GatewayAttribution,
+  environment: string,
+): string[] {
+  return [
+    ...attribution.tags.slice(0, 8),
+    `org:${attribution.orgId}`,
+    `env:${environment}`,
+  ].slice(0, 10);
+}
 
 export class VercelAiGateway implements AiGateway {
   private readonly fallbacks: string[];
@@ -86,12 +110,21 @@ export class VercelAiGateway implements AiGateway {
     input: StreamChatInput,
   ): Promise<ChatCompletion> {
     const startedAt = Date.now();
+    const attribution = input.attribution;
     const result = streamText({
       model: this.provider()(modelId),
       messages: input.messages,
       tools: { current_time: currentTimeTool },
       stopWhen: stepCountIs(3),
       abortSignal: input.signal,
+      providerOptions: attribution
+        ? {
+            gateway: {
+              user: attribution.userId,
+              tags: buildGatewayTags(attribution, config.NODE_ENV),
+            },
+          }
+        : undefined,
     });
 
     let text = "";

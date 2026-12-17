@@ -6,19 +6,6 @@ import { cdkDir, parseArgs, run, stackName } from "./lib/common.mjs";
 const args = parseArgs();
 const name = stackName(args);
 const region = args.region ? String(args.region) : (process.env.AWS_REGION ?? "us-east-1");
-let allowedCidr = args["allowed-cidr"] ? String(args["allowed-cidr"]) : undefined;
-if (!allowedCidr && args["detect-ip"]) {
-  const response = await fetch("https://checkip.amazonaws.com");
-  if (!response.ok) throw new Error(`Could not detect public IP: HTTP ${response.status}`);
-  allowedCidr = `${(await response.text()).trim()}/32`;
-}
-if (!allowedCidr) {
-  throw new Error(
-    "Database ingress requires your public IP. Re-run with --detect-ip or " +
-      "--allowed-cidr 203.0.113.10/32. Use a VPN/bastion and a private stack for production.",
-  );
-}
-
 const outputsFile = args["outputs-file"]
   ? path.resolve(String(args["outputs-file"]))
   : path.join(cdkDir, `${name}.outputs.json`);
@@ -27,12 +14,16 @@ const context = [
   "--context",
   `appUrl=${String(args["app-url"] ?? "http://localhost:3000")}`,
   "--context",
-  `allowedCidr=${allowedCidr}`,
-  "--context",
   `retainData=${args["retain-data"] ? "true" : "false"}`,
 ];
 if (args["domain-prefix"]) {
   context.push("--context", `domainPrefix=${args["domain-prefix"]}`);
+}
+if (args["vercel-team"]) {
+  context.push("--context", `vercelTeamSlug=${String(args["vercel-team"])}`);
+}
+if (args["vercel-project"]) {
+  context.push("--context", `vercelProjectName=${String(args["vercel-project"])}`);
 }
 
 run("npx", ["cdk", "bootstrap", ...(args.profile ? ["--profile", String(args.profile)] : [])], {
@@ -69,8 +60,9 @@ writeFileSync(
       region,
       profile: args.profile ? String(args.profile) : null,
       appUrl: String(args["app-url"] ?? "http://localhost:3000"),
-      allowedCidr,
       domainPrefix: args["domain-prefix"] ? String(args["domain-prefix"]) : null,
+      vercelTeamSlug: args["vercel-team"] ? String(args["vercel-team"]) : null,
+      vercelProjectName: args["vercel-project"] ? String(args["vercel-project"]) : null,
       retainData: Boolean(args["retain-data"]),
       deployedAt: new Date().toISOString(),
     },

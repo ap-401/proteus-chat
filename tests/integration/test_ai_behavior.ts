@@ -14,6 +14,7 @@ describe("AI-behavior regression rubric", () => {
     const result = await ctx.container.chat.sendMessage({
       orgId: ctx.alice.org_id,
       userId: ctx.alice.id,
+      role: "user",
       modelId: "amazon/nova-pro",
       message: "Stream please",
       onToken: (token) => tokens.push(token),
@@ -37,6 +38,7 @@ describe("AI-behavior regression rubric", () => {
     const result = await ctx.container.chat.sendMessage({
       orgId: ctx.alice.org_id,
       userId: ctx.alice.id,
+      role: "user",
       modelId: "amazon/nova-pro",
       message: "What time is it?",
     });
@@ -88,6 +90,7 @@ describe("AI-behavior regression rubric", () => {
     const result = await ctx.container.chat.sendMessage({
       orgId: ctx.alice.org_id,
       userId: ctx.alice.id,
+      role: "user",
       modelId: "amazon/nova-pro",
       message: "Meter this",
     });
@@ -99,5 +102,14 @@ describe("AI-behavior regression rubric", () => {
     const messages = await ctx.store.listMessages(ctx.alice.org_id, result.conversation.id);
     const assistant = messages.find((m) => m.author === "assistant");
     expect(assistant?.model_id).toBe("amazon/nova-pro");
+
+    const period = new Date().toISOString().slice(0, 7);
+    const usage = await ctx.store.listUsage(ctx.alice.org_id, period);
+    expect(usage).toHaveLength(1);
+    expect(usage[0]).toMatchObject({
+      user_id: ctx.alice.id,
+      model_id: "amazon/nova-pro",
+      total_tokens: result.completion.usage.totalTokens,
+    });
   });
 });

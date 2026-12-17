@@ -28,6 +28,17 @@ const envSchema = z.object({
   AI_DEFAULT_MODEL: z.string().default("amazon/nova-pro"),
   AI_FALLBACK_MODELS: z.string().default(""),
   AWS_REGION: z.string().default("us-east-1"),
+  /** IAM role assumed through Vercel OIDC in production; no static keys. */
+  AWS_ROLE_ARN: z.string().optional(),
+  /** Cognito user pool used by the admin management plane. */
+  COGNITO_USER_POOL_ID: z.string().optional(),
+  /** DynamoDB table for the serverless data plane. */
+  DYNAMODB_TABLE: z.string().optional(),
+  /**
+   * Data-plane selection. `auto` uses DynamoDB when DYNAMODB_TABLE is set and
+   * otherwise keeps the PostgreSQL path. Tests inject InMemoryStore directly.
+   */
+  DATA_STORE: z.enum(["auto", "dynamodb", "postgres"]).default("auto"),
   S3_BUCKET: z.string().optional(),
   DATA_RESIDENCY_REGION: z.string().default("us-east-1"),
 });

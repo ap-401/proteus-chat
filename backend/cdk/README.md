@@ -1,79 +1,73 @@
 # CDK backend
 
-The CDK application creates a **development/test** backend:
+The CDK application creates a **serverless** backend:
 
-- A VPC with public subnets and no NAT gateway.
-- An encrypted RDS PostgreSQL 16 instance and generated master secret.
+- An on-demand DynamoDB table with point-in-time recovery and no database
+  password.
 - A private, SSL-enforced S3 bucket for artifacts.
 - A Cognito user pool with self-sign-up disabled.
+- Cognito groups: `Administrator`, `PowerUser`, and `User`.
 - A Cognito user-pool domain and confidential web app client.
-- A security group with inbound PostgreSQL access only from your configured
-  developer CIDR.
+- An optional IAM role trusted by Vercel OIDC, scoped to the table, bucket,
+  and Cognito user pool. No long-lived AWS access keys are required.
 
-The database is publicly addressable so a local app can reach it, but it is not
-open to all IPs. It has no inbound rule unless you pass `allowedCidr`. For
-production, use private subnets, tightly controlled connectivity, and the
-existing-resources path in [../README.md](../README.md).
+The legacy RDS/VPC implementation has been removed from this stack. The
+simulated local PostgreSQL path remains available for development.
 
 ## Install and deploy
 
 Prerequisites:
 
 - AWS CLI authenticated with permission to bootstrap and deploy CloudFormation,
-  EC2/RDS/S3/Cognito/Secrets Manager/IAM resources.
+  DynamoDB/S3/Cognito/IAM resources.
 - Node.js matching the root project's supported version.
-- An account/region where the RDS and Cognito resources are available.
+- A Vercel team/project if you want the runtime role.
 
 ```bash
 npm run backend:cdk:install
-npm run backend:cdk:synth -- --context allowedCidr=203.0.113.10/32
-npm run backend:cdk:deploy -- --profile my-profile --region us-east-1
-```
-
-The deploy command detects your current public IPv4 address and allows only
-`<ip>/32`. To provide a CIDR yourself:
-
-```bash
+npm run backend:cdk:synth
 npm run backend:cdk:deploy -- \
   --profile my-profile \
   --region us-east-1 \
-  --allowed-cidr 203.0.113.10/32
+  --vercel-team my-vercel-team \
+  --vercel-project proteus-chat
 ```
 
 Optional parameters:
 
 ```bash
 npm run backend:cdk:deploy -- \
-  --app-url http://localhost:3000 \
+  --app-url https://workspace.example.com \
   --domain-prefix my-globally-unique-proteus-domain \
-  --allowed-cidr 203.0.113.10/32 \
+  --vercel-team my-vercel-team \
+  --vercel-project proteus-chat \
   --retain-data
 ```
 
 - `--app-url` determines the Cognito callback URL (`<app-url>/callback`).
 - `--domain-prefix` must be globally unique in the AWS region.
-- `--retain-data` changes database, bucket, and user-pool removal policies to
-  `RETAIN` and enables RDS deletion protection. Without it, destroy deletes the
-  development database and bucket.
+- `--vercel-team` is the slug from your Vercel team URL. It enables the OIDC
+  provider and runtime role. `--vercel-project` defaults to `proteus-chat`.
+- `--retain-data` changes table, bucket, and user-pool removal policies to
+  `RETAIN` and enables DynamoDB deletion protection. Without it, destroy
+  deletes the development resources.
 
 The deploy script bootstraps the account/region, deploys the stack, writes
-`backend/cdk/ProteusChatBackend.outputs.json`, reads the RDS credentials from
-Secrets Manager and the Cognito client secret with the AWS CLI, then generates
-the root `.env`. Existing `.env` files are backed up first; generated files
-are mode `0600`. The RDS password and Cognito client secret are not
-CloudFormation outputs.
+`backend/cdk/ProteusChatBackend.outputs.json`, reads the Cognito client secret
+with the AWS CLI, and generates the root `.env`. Existing `.env` files are
+backed up first; generated files are mode `0600`. The Cognito client secret is
+not a CloudFormation output.
 
-After deployment:
+For Vercel, add these environment variables from the generated `.env`:
 
-```bash
-npm run certs:download
-npm run db:migrate
-npm run dev
-```
+- `AUTH_JWT_SECRET`, `AUTH_COOKIE_NAME`
+- `IDP_*` and `COGNITO_USER_POOL_ID`
+- `DYNAMODB_TABLE` and `DATA_STORE=dynamodb`
+- `AWS_REGION`, `S3_BUCKET`, `DATA_RESIDENCY_REGION`, `AWS_ROLE_ARN`
+- `AI_GATEWAY_*`
 
-The generated `.env` uses `DATABASE_SSL=verify-full` and the RDS CA bundle.
-The `AI_GATEWAY_API_KEY` is preserved from an existing `.env` if present;
-otherwise fill it in before using chat.
+`AWS_ROLE_ARN` lets the deployed Vercel Functions assume the runtime role via
+OIDC. Do not set `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`.
 
 To regenerate `.env` after a stack update or credential rotation:
 
@@ -83,20 +77,25 @@ npm run backend:cdk:generate-env -- --profile my-profile --region us-east-1
 
 ## Provision the first user
 
-Self-sign-up is disabled. Create a Cognito user and set a permanent password:
+Self-sign-up is disabled, and groups control roles. Create a Cognito user,
+set a password, and add the user to `Administrator`:
 
 ```bash
 aws cognito-idp admin-create-user \
   --user-pool-id <UserPoolId-from-outputs> \
   --username admin@example.com \
-  --user-attributes Name=email,Value=admin@example.com Name=email_verified,Value=true \
-  --message-action SUPPRESS
+  --user-attributes Name=email,Value=admin@example.com Name=email_verified,Value=true
 
 aws cognito-idp admin-set-user-password \
   --user-pool-id <UserPoolId-from-outputs> \
   --username admin@example.com \
   --password '<a-strong-password>' \
   --permanent
+
+aws cognito-idp admin-add-user-to-group \
+  --user-pool-id <UserPoolId-from-outputs> \
+  --username admin@example.com \
+  --group-name Administrator
 
 aws cognito-idp list-users \
   --user-pool-id <UserPoolId-from-outputs> \
@@ -105,27 +104,20 @@ aws cognito-idp list-users \
   --output text
 ```
 
-Load the generated environment into your shell, migrate, and insert that
-`sub`. The database must be reachable from your current network.
+Then create the application identity record and seed the model catalog:
 
 ```bash
 set -a; source .env; set +a
-npm run db:migrate
-psql "$DATABASE_URL" <<'SQL'
-INSERT INTO users (id, org_id, idp_subject, email, display_name, role, access_status)
-VALUES (
-  gen_random_uuid(),
-  'default-org',
-  '<cognito-sub>',
-  'admin@example.com',
-  'Workspace Admin',
-  'admin',
-  'active'
-)
-ON CONFLICT (org_id, idp_subject)
-DO UPDATE SET access_status = 'active', updated_at = now();
-SQL
+npm run db:bootstrap:dynamodb -- \
+  --cognito-sub <cognito-sub> \
+  --email admin@example.com \
+  --name "Workspace Admin"
 ```
+
+The bootstrap script is idempotent. After the first admin record exists, use
+**Administration → Users → Invite user** for subsequent users. The local
+`users` row used by the simulated PostgreSQL backend is documented in
+[../README.md](../README.md).
 
 ## Clean up
 
@@ -155,14 +147,13 @@ Destroy the stack and remove the generated `.env` in one operation:
 npm run backend:cdk:clean:all -- --yes --profile my-profile --region us-east-1
 ```
 
-With `--retain-data`, CloudFormation retains the database, bucket, and user
-pool, and RDS deletion protection remains enabled. Deploy writes a non-secret
-`backend/cdk/ProteusChatBackend.deployment.json` file; destroy replays its
-context so the retained deletion policies are preserved. Keep that file until
-cleanup is complete. Review retained resources, back up required data, disable
-RDS deletion protection, and remove them explicitly. CDK destroy does not
-remove historical CloudFormation stack records or the shared per-account/region
-CDK bootstrap resources.
+With `--retain-data`, CloudFormation retains the table, bucket, and user pool.
+Deploy writes a non-secret `backend/cdk/ProteusChatBackend.deployment.json`
+file; destroy replays its context so the retained deletion policies are
+preserved. Keep that file until cleanup is complete. Review retained
+resources, back up required data, disable deletion protection, and remove them
+explicitly. CDK destroy does not remove historical CloudFormation stack records
+or the shared per-account/region CDK bootstrap resources.
 
 The S3 bucket may need to be emptied first when retained or externally
 protected. By default this stack uses `autoDeleteObjects` for disposable

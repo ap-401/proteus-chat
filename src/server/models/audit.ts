@@ -3,7 +3,8 @@ export type AuditAction =
   | "access_granted"
   | "access_revoked"
   | "model_switched"
-  | "brand_updated";
+  | "brand_updated"
+  | "model_updated";
 
 /**
  * Security-relevant activity record (FR-012). Deliberately contains no

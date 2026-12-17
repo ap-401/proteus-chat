@@ -5,6 +5,7 @@ import {
   type GetObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { config } from "@/lib/config";
+import { awsSdkCredentials } from "@/lib/aws-credentials";
 
 /**
  * Blob storage for files/artifacts (brand logos). S3 remains in the
@@ -25,7 +26,10 @@ export class S3ObjectStorage implements ObjectStorage {
   private readonly client: S3Client;
 
   constructor(private readonly bucket: string) {
-    this.client = new S3Client({ region: config.AWS_REGION });
+    this.client = new S3Client({
+      region: config.AWS_REGION,
+      credentials: awsSdkCredentials(),
+    });
   }
 
   async putObject(key: string, body: Uint8Array, contentType: string): Promise<void> {
