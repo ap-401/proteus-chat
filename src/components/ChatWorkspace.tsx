@@ -1,10 +1,22 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
 import { themeToCssVariables } from "@/server/models/brand-configuration";
 import type { Model } from "@/server/models/model";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
+import {
+  ChevronLeftIcon,
+  CloseIcon,
+  MenuIcon,
+  MessageIcon,
+  PlusIcon,
+  SendIcon,
+  SparklesIcon,
+} from "@/components/ui/icons";
 
 interface ConversationSummary {
   id: string;
@@ -67,6 +79,20 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const messageEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    composer.style.height = "auto";
+    composer.style.height = `${Math.min(composer.scrollHeight, 192)}px`;
+  }, [input]);
 
   const cssVariables = useMemo(
     () => themeToCssVariables(props.brand.theme_tokens) as React.CSSProperties,
@@ -191,38 +217,112 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     router.refresh();
   }, [router]);
 
+  const openConversationAndCloseHistory = (id: string) => {
+    setHistoryOpen(false);
+    void openConversation(id);
+  };
+
+  const initials = props.user.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+
   return (
     <div className="workspace" style={cssVariables}>
       <header className="workspace-header">
-        <div className="workspace-identity">
-          {props.brand.logo_s3_key ? (
-            // The logo is served through an authenticated, tenant-scoped route.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="workspace-logo" src="/api/brand/logo" alt="" />
-          ) : null}
-          <span className="workspace-name">{props.brand.workspace_name}</span>
-          {props.brandFallback ? <span className="workspace-fallback">Default theme</span> : null}
+        <div className="workspace-header-start">
+          <IconButton
+            label={historyOpen ? "Close conversation history" : "Open conversation history"}
+            className="history-toggle"
+            aria-expanded={historyOpen}
+            aria-controls="conversation-panel"
+            onClick={() => setHistoryOpen((open) => !open)}
+          >
+            {historyOpen ? <CloseIcon /> : <MenuIcon />}
+          </IconButton>
+          <a className="workspace-identity" href="/workspace" aria-label="Workspace home">
+            {props.brand.logo_s3_key ? (
+              // The logo is served through an authenticated, tenant-scoped route.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                className="workspace-logo"
+                src="/api/brand/logo"
+                alt={`${props.brand.workspace_name} logo`}
+              />
+            ) : (
+              <span className="workspace-mark" aria-hidden="true">
+                <SparklesIcon />
+              </span>
+            )}
+            <span className="workspace-name">{props.brand.workspace_name}</span>
+          </a>
+          {props.brandFallback ? <Badge>Default theme</Badge> : null}
         </div>
+
         <div className="workspace-user">
-          <span>{props.user.displayName}</span>
           {props.user.role === "admin" ? (
-            <a className="workspace-link" href="/admin">
+            <a className="workspace-admin-link" href="/admin">
               Administration
             </a>
           ) : null}
-          <button type="button" className="workspace-signout" onClick={signOut}>
+          <span className="workspace-avatar" aria-hidden="true">
+            {initials || "U"}
+          </span>
+          <span className="workspace-user-name">{props.user.displayName}</span>
+          <Button variant="ghost" onClick={signOut}>
             Sign out
-          </button>
+          </Button>
         </div>
       </header>
 
+      {historyOpen ? (
+        <button
+          type="button"
+          className="history-scrim"
+          aria-label="Close conversation history"
+          onClick={() => setHistoryOpen(false)}
+        />
+      ) : null}
+
       <div className="workspace-body">
-        <aside className="conversation-panel" aria-label="Conversation history">
-          <button type="button" className="new-chat" onClick={startNewConversation}>
-            New conversation
-          </button>
+        <aside
+          id="conversation-panel"
+          className={`conversation-panel ${historyOpen ? "is-open" : ""}`}
+          aria-label="Conversation history"
+        >
+          <div className="conversation-panel-top">
+            <Button
+              className="new-chat"
+              icon={<PlusIcon />}
+              onClick={() => {
+                startNewConversation();
+                setHistoryOpen(false);
+              }}
+            >
+              New conversation
+            </Button>
+            <IconButton
+              label="Close conversation history"
+              className="history-close"
+              onClick={() => setHistoryOpen(false)}
+            >
+              <CloseIcon />
+            </IconButton>
+          </div>
+
+          <div className="conversation-section-label">
+            <span>Recent</span>
+            {conversations.length > 0 ? <span>{conversations.length}</span> : null}
+          </div>
+
           {conversations.length === 0 ? (
-            <p className="empty-state">No conversations yet. Start one below.</p>
+            <div className="conversation-empty">
+              <MessageIcon />
+              <p>No conversations yet</p>
+              <span>Your recent conversations will appear here.</span>
+            </div>
           ) : (
             <ul className="conversation-list">
               {conversations.map((conversation) => (
@@ -232,9 +332,21 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                     className={`conversation-item ${
                       conversation.id === activeId ? "active" : ""
                     }`}
-                    onClick={() => openConversation(conversation.id)}
+                    aria-current={conversation.id === activeId ? "true" : undefined}
+                    onClick={() => openConversationAndCloseHistory(conversation.id)}
                   >
-                    {conversation.title ?? "Untitled conversation"}
+                    <MessageIcon />
+                    <span className="conversation-item-copy">
+                      <span className="conversation-item-title">
+                        {conversation.title ?? "Untitled conversation"}
+                      </span>
+                      <span className="conversation-item-date">
+                        {new Date(conversation.updated_at).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    </span>
                   </button>
                 </li>
               ))}
@@ -244,36 +356,59 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
 
         <main className="chat-panel">
           <div className="chat-toolbar">
-            <label htmlFor="model-select">Model</label>
-            <select
-              id="model-select"
-              value={modelId}
-              onChange={(event) => setModelId(event.target.value)}
-              disabled={sending}
-            >
-              {props.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.display_name} ({model.provider})
-                </option>
-              ))}
-            </select>
+            <div className="chat-toolbar-title">
+              <span>Conversation</span>
+              {sending ? <Badge tone="success">Responding</Badge> : null}
+            </div>
+            <div className="model-picker">
+              <label htmlFor="model-select">Model</label>
+              <div className="model-select-wrap">
+                <select
+                  id="model-select"
+                  value={modelId}
+                  onChange={(event) => setModelId(event.target.value)}
+                  disabled={sending}
+                >
+                  {props.models.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.display_name} · {model.provider}
+                    </option>
+                  ))}
+                </select>
+                <ChevronLeftIcon className="model-select-chevron" />
+              </div>
+            </div>
           </div>
 
-          <div className="message-list" aria-live="polite">
+          <div className="message-list" role="log" aria-live="polite" aria-relevant="additions">
             {messages.length === 0 ? (
-              <p className="empty-state">Send a message to start the conversation.</p>
+              <div className="chat-welcome">
+                <span className="chat-welcome-icon" aria-hidden="true">
+                  <SparklesIcon />
+                </span>
+                <h1>How can I help?</h1>
+                <p>Ask a question, explore an idea, or continue a previous conversation.</p>
+              </div>
             ) : (
-              messages.map((message) => (
-                <article key={message.id} className={`message ${message.author}`}>
-                  <header>
-                    {message.author === "user" ? "You" : "Assistant"}
-                    {message.author === "assistant" && message.model_id ? (
-                      <span className="message-model"> · {message.model_id}</span>
-                    ) : null}
-                  </header>
-                  <p>{message.content}</p>
-                </article>
-              ))
+              <div className="message-thread">
+                {messages.map((message) => (
+                  <article key={message.id} className={`message ${message.author}`}>
+                    <div className="message-avatar" aria-hidden="true">
+                      {message.author === "user" ? initials || "You" : <SparklesIcon />}
+                    </div>
+                    <div className="message-content">
+                      <header>
+                        <strong>{message.author === "user" ? "You" : "Assistant"}</strong>
+                        {message.author === "assistant" && message.model_id ? (
+                          <span className="message-model">{message.model_id}</span>
+                        ) : null}
+                      </header>
+                      <p>{message.content || (sending ? "Thinking…" : "")}</p>
+                    </div>
+                  </article>
+                ))}
+                <div ref={messageEndRef} />
+              </div>
             )}
           </div>
 
@@ -283,34 +418,43 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
             </p>
           ) : null}
 
-          <form
-            className="composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void sendMessage();
-            }}
-          >
-            <label htmlFor="message-input" className="visually-hidden">
-              Message
-            </label>
-            <textarea
-              id="message-input"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="Send a message"
-              rows={3}
-              disabled={sending}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void sendMessage();
-                }
+          <div className="composer-area">
+            <form
+              className="composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendMessage();
               }}
-            />
-            <button type="submit" disabled={sending || input.trim().length === 0}>
-              {sending ? "Sending…" : "Send"}
-            </button>
-          </form>
+            >
+              <label htmlFor="message-input" className="visually-hidden">
+                Message
+              </label>
+              <textarea
+                ref={composerRef}
+                id="message-input"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="Message your workspace…"
+                rows={1}
+                disabled={sending}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+              />
+              <IconButton
+                label={sending ? "Sending message" : "Send message"}
+                className="composer-send"
+                type="submit"
+                disabled={sending || input.trim().length === 0}
+              >
+                {sending ? <span className="ui-spinner" /> : <SendIcon />}
+              </IconButton>
+            </form>
+            <p className="composer-hint">Enter to send · Shift + Enter for a new line</p>
+          </div>
         </main>
       </div>
     </div>

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 
 export function BrandEditor({ initialBrand }: { initialBrand: BrandConfiguration }) {
   const router = useRouter();
@@ -59,10 +61,16 @@ export function BrandEditor({ initialBrand }: { initialBrand: BrandConfiguration
 
   return (
     <section className="admin-section" aria-labelledby="brand-heading">
-      <h2 id="brand-heading">White-label branding</h2>
+      <div className="admin-section-heading">
+        <div>
+          <h2 id="brand-heading">White-label branding</h2>
+          <p>Customize the workspace identity while retaining accessible contrast.</p>
+        </div>
+        <Badge>Tenant theme</Badge>
+      </div>
       <form className="brand-form" onSubmit={save}>
-        <label>
-          Workspace name
+        <label className="brand-field">
+          <span>Workspace name</span>
           <input
             type="text"
             value={workspaceName}
@@ -70,40 +78,59 @@ export function BrandEditor({ initialBrand }: { initialBrand: BrandConfiguration
             onChange={(event) => setWorkspaceName(event.target.value)}
           />
         </label>
-        <div className="brand-colors">
+
+        <fieldset className="brand-colors">
+          <legend>Theme colors</legend>
           <label>
-            Primary
-            <input type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} />
+            <span>Primary</span>
+            <span className="color-input-wrap">
+              <input type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} />
+              <code>{primary}</code>
+            </span>
           </label>
           <label>
-            Background
-            <input
-              type="color"
-              value={background}
-              onChange={(e) => setBackground(e.target.value)}
-            />
+            <span>Background</span>
+            <span className="color-input-wrap">
+              <input
+                type="color"
+                value={background}
+                onChange={(e) => setBackground(e.target.value)}
+              />
+              <code>{background}</code>
+            </span>
           </label>
           <label>
-            Text
-            <input type="color" value={text} onChange={(e) => setText(e.target.value)} />
+            <span>Text</span>
+            <span className="color-input-wrap">
+              <input type="color" value={text} onChange={(e) => setText(e.target.value)} />
+              <code>{text}</code>
+            </span>
           </label>
           <label>
-            Accent
-            <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} />
+            <span>Accent</span>
+            <span className="color-input-wrap">
+              <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} />
+              <code>{accent}</code>
+            </span>
           </label>
-        </div>
-        <label>
-          Logo (stored in the organization&apos;s S3 bucket)
+        </fieldset>
+
+        <label className="brand-field">
+          <span>Logo</span>
+          <span className="brand-field-help">PNG, JPEG, SVG, or WebP. Stored in your S3 bucket.</span>
           <input
             type="file"
             accept="image/png,image/jpeg,image/svg+xml,image/webp"
             onChange={(event) => setLogo(event.target.files?.[0] ?? null)}
           />
         </label>
-        <button type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save branding"}
-        </button>
-        {status ? <p role="status">{status}</p> : null}
+
+        <div className="brand-form-actions">
+          <Button type="submit" loading={saving} loadingLabel="Saving…">
+            Save branding
+          </Button>
+          {status ? <p role="status">{status}</p> : null}
+        </div>
         {error ? (
           <p role="alert" className="admin-error">
             {error}

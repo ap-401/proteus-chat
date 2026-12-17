@@ -20,7 +20,9 @@ export function resolveDatabaseSsl(
   if (mode === "disable") return undefined;
   if (mode === "require") return { rejectUnauthorized: false };
 
-  const absolutePath = path.resolve(process.cwd(), caPath);
+  // DATABASE_SSL_CA is a runtime path (possibly region-specific), so keep it
+  // as a runtime expression instead of letting Turbopack trace the whole app.
+  const absolutePath = path.resolve(/* turbopackIgnore: true */ process.cwd(), caPath);
   let ca: string;
   try {
     ca = readFileSync(absolutePath, "utf8");

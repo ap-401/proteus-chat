@@ -3,7 +3,24 @@
   --brand-background: #ffffff;
   --brand-text: #111827;
   --brand-accent: #2563eb;
+  --brand-on-accent: #ffffff;
   --brand-font: system-ui, sans-serif;
+
+  --surface-base: var(--brand-background);
+  --surface-raised: #ffffff;
+  --surface-muted: #f5f7fb;
+  --surface-subtle: #f9fafb;
+  --text-primary: var(--brand-text);
+  --text-secondary: color-mix(in srgb, var(--brand-text) 66%, transparent);
+  --text-tertiary: color-mix(in srgb, var(--brand-text) 50%, transparent);
+  --border-subtle: color-mix(in srgb, var(--brand-text) 8%, transparent);
+  --border-default: color-mix(in srgb, var(--brand-text) 14%, transparent);
+  --border-strong: color-mix(in srgb, var(--brand-text) 24%, transparent);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 10px 30px rgba(16, 24, 40, 0.08);
+  --radius-sm: 0.625rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.125rem;
 }
 
 * {
@@ -21,6 +38,8 @@ body {
   font-family: var(--brand-font);
   color: var(--brand-text);
   background: var(--brand-background);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 button,
@@ -30,15 +49,38 @@ textarea {
   font: inherit;
 }
 
+button,
+select {
+  cursor: pointer;
+}
+
 a {
   color: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand-accent) 22%, transparent);
 }
 
 .visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

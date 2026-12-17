@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MessageIcon, SparklesIcon } from "@/components/ui/icons";
 import { redirect } from "next/navigation";
 import { AdminUsers } from "@/components/AdminUsers";
 import { AuditTrail } from "@/components/AuditTrail";
@@ -22,13 +23,30 @@ export default async function AdminPage() {
 
   return (
     <main className="admin-shell">
-      <header className="admin-header">
-        <h1>Administration</h1>
-        <Link href="/workspace">Back to workspace</Link>
+      <header className="admin-topbar">
+        <a className="admin-brand" href="/workspace">
+          <span className="admin-brand-mark" aria-hidden="true">
+            <SparklesIcon />
+          </span>
+          <span>{effectiveBrand.brand.workspace_name}</span>
+        </a>
+        <Link className="ui-button ui-button-secondary admin-back-link" href="/workspace">
+          <MessageIcon />
+          Back to workspace
+        </Link>
       </header>
-      <BrandEditor initialBrand={effectiveBrand.brand} />
-      <AdminUsers initialUsers={users} />
-      <AuditTrail records={records} />
+
+      <div className="admin-heading">
+        <p className="admin-eyebrow">Workspace controls</p>
+        <h1>Administration</h1>
+        <p>Manage branding, user access, and your organization&apos;s security activity.</p>
+      </div>
+
+      <div className="admin-content">
+        <BrandEditor initialBrand={effectiveBrand.brand} />
+        <AdminUsers initialUsers={users} />
+        <AuditTrail records={records} />
+      </div>
     </main>
   );
 }

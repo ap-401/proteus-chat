@@ -7,9 +7,9 @@ under admin-managed access and audit controls.
 
 ## Stack
 
-- **Application plane:** Next.js 15 (App Router, React 19) on Vercel, AI SDK +
-  AI Gateway for provider-agnostic streaming, routing, failover, and spend
-  attribution.
+- **Application plane:** Next.js 16 (App Router, React 19) on Node.js 26 and
+  Vercel, AI SDK + AI Gateway for provider-agnostic streaming, routing,
+  failover, and spend attribution.
 - **Data plane (customer cloud):** Amazon RDS Postgres (system of record),
   Amazon S3 (brand logos/artifacts), Amazon Bedrock behind the AI Gateway.
 - **Identity:** enterprise IdP federation (OIDC) to a stateless JWT; no
@@ -19,6 +19,7 @@ under admin-managed access and audit controls.
 ## Getting started
 
 ```bash
+nvm use                # Node.js 26.15.0 (see .nvmrc)
 npm install
 cp .env.example .env   # fill in IdP, AI Gateway, RDS, S3 values
 npm run certs:download # fetch the public Amazon RDS CA bundle (gitignored)

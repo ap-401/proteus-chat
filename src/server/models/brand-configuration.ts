@@ -105,13 +105,55 @@ export function normalizeBrandInput(
   };
 }
 
+function colorChannels(hex: string): [number, number, number] | null {
+  if (!isValidColor(hex)) return null;
+  const value = hex.slice(1);
+  const full =
+    value.length === 3
+      ? value
+          .split("")
+          .map((character) => `${character}${character}`)
+          .join("")
+      : value;
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex: string): number | null {
+  const channels = colorChannels(hex);
+  if (!channels) return null;
+  const [red, green, blue] = channels.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/**
+ * Pick a readable foreground for a tenant-selected accent. This keeps primary
+ * buttons and icon marks usable even when an administrator chooses a light
+ * brand color.
+ */
+export function contrastingTextColor(background: string): "#111827" | "#ffffff" {
+  const luminance = relativeLuminance(background);
+  if (luminance === null) return "#ffffff";
+  const darkContrast = (luminance + 0.05) / 0.05;
+  const lightContrast = 1.05 / (luminance + 0.05);
+  return darkContrast >= lightContrast ? "#111827" : "#ffffff";
+}
+
 /** Convert theme tokens into CSS custom properties for white-label theming. */
 export function themeToCssVariables(tokens: ThemeTokens): Record<string, string> {
+  const accent = tokens.accent_color ?? tokens.primary_color;
   return {
     "--brand-primary": tokens.primary_color,
     "--brand-background": tokens.background_color,
     "--brand-text": tokens.text_color,
-    "--brand-accent": tokens.accent_color ?? tokens.primary_color,
+    "--brand-accent": accent,
+    "--brand-on-accent": contrastingTextColor(accent),
     "--brand-font": tokens.font_family ?? NEUTRAL_THEME.font_family ?? "system-ui, sans-serif",
   };
 }

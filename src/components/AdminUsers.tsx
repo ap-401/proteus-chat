@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 
 interface AdminUser {
   id: string;
@@ -38,52 +40,74 @@ export function AdminUsers({ initialUsers }: { initialUsers: AdminUser[] }) {
 
   return (
     <section className="admin-section" aria-labelledby="users-heading">
-      <h2 id="users-heading">Users</h2>
+      <div className="admin-section-heading">
+        <div>
+          <h2 id="users-heading">Users</h2>
+          <p>Review workspace membership and access status.</p>
+        </div>
+        <Badge>{users.length} {users.length === 1 ? "member" : "members"}</Badge>
+      </div>
       {error ? (
         <p role="alert" className="admin-error">
           {error}
         </p>
       ) : null}
-      <table className="admin-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
-            <th scope="col">Role</th>
-            <th scope="col">Access</th>
-            <th scope="col">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((user) => (
-            <tr key={user.id}>
-              <td>{user.display_name}</td>
-              <td>{user.email}</td>
-              <td>{user.role}</td>
-              <td>{user.access_status}</td>
-              <td>
-                {user.access_status === "active" ? (
-                  <button
-                    type="button"
-                    disabled={pendingId === user.id}
-                    onClick={() => void setAccess(user.id, "revoked")}
-                  >
-                    Revoke
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={pendingId === user.id}
-                    onClick={() => void setAccess(user.id, "active")}
-                  >
-                    Grant access
-                  </button>
-                )}
-              </td>
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Role</th>
+              <th scope="col">Access</th>
+              <th scope="col">
+                <span className="visually-hidden">Action</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {users.map((user) => (
+              <tr key={user.id}>
+                <td data-label="Name">
+                  <strong>{user.display_name}</strong>
+                </td>
+                <td data-label="Email">{user.email}</td>
+                <td data-label="Role">
+                  <Badge>{user.role}</Badge>
+                </td>
+                <td data-label="Access">
+                  <Badge tone={user.access_status === "active" ? "success" : "danger"}>
+                    {user.access_status}
+                  </Badge>
+                </td>
+                <td data-label="Action">
+                  {user.access_status === "active" ? (
+                    <Button
+                      variant="secondary"
+                      className="admin-action-button"
+                      loading={pendingId === user.id}
+                      loadingLabel="Revoking…"
+                      onClick={() => void setAccess(user.id, "revoked")}
+                    >
+                      Revoke
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      className="admin-action-button"
+                      loading={pendingId === user.id}
+                      loadingLabel="Granting…"
+                      onClick={() => void setAccess(user.id, "active")}
+                    >
+                      Grant access
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
