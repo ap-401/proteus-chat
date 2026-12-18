@@ -13,9 +13,12 @@ model choice, white-label branding, and administration/audit.
 
 Technically this is a full-stack Next.js application on Vercel: the AI SDK handles
 streaming and tool use, the AI Gateway provides provider-agnostic model routing with
-failover and spend attribution, and AWS (RDS Postgres + S3) acts as the system-of-record
-data plane behind a Secure Compute boundary. Enterprise identity federates to stateless
-JWT; model output streams over HTTP/SSE.
+failover and spend attribution, and AWS (DynamoDB + S3) acts as the system-of-record
+data plane. The demo reaches AWS public service endpoints over TLS using short-lived
+Vercel OIDC federation to an IAM role; production deployments that need private
+networking would use Secure Compute (VPC peering / static egress IPs) or
+PrivateLink/VPC endpoints. Enterprise identity federates to stateless JWT; model
+output streams over HTTP/SSE.
 
 ## Technical Context
 
@@ -57,7 +60,7 @@ Gates derived from the Proteus Chat constitution (v1.0.0):
 
 | Gate | Principle | Status |
 |------|-----------|--------|
-| I | Security & Compliance First | PASS — data residency (AWS data plane + Secure Compute boundary), RBAC (User role + access status), audit logging (Audit record) |
+| I | Security & Compliance First | PASS — data residency (AWS data plane, TLS + OIDC/IAM; Secure Compute as a production private-networking option), RBAC (User role + access status), audit logging (Audit record) |
 | II | Privacy by Design & Data Minimization | PASS — retention minimized (FR-015), no training without consent (FR-014), audit records avoid secrets/PII |
 | III | White-Label & Brand Integrity | PASS — Brand configuration is configuration, not a code fork (FR-009 / FR-010) |
 | IV | Cloud-Native & Cost Efficiency | PASS — Vercel serverless + Fluid Compute; persistent resources (RDS, S3) justified as the system of record |

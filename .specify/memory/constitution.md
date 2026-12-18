@@ -69,13 +69,23 @@ governance. Observability enables cost attribution and trust.
 
 - **Application plane (Vercel):** Next.js for rendering; AI SDK for streaming,
   tools, and the agent loop; AI Gateway for model routing, failover, and spend;
-  Workflows for durable background execution; Fluid Compute for active-CPU
-  billing; Secure Compute to cross into the customer VPC.
-- **Data plane (AWS, system of record):** Bedrock (model provider), RDS Postgres
-  (data of record), S3 (files/artifacts). These remain in the customer's cloud.
+  Workflows for durable background execution when a use case needs it; Fluid
+  Compute for active-CPU billing.
+- **Data plane (AWS, system of record):** DynamoDB (serverless system of
+  record, with RDS Postgres for local/simulated development), S3
+  (files/artifacts), and Cognito (identity). These remain in the customer's
+  cloud.
 - **Boundary:** Vercel owns the application + AI orchestration; AWS owns the
-  models + private data. The boundary is crossed via Secure Compute (VPC peering
-  / static IPs), never by exposing private systems publicly.
+  stored data, identity, and model provider. In this demo, the boundary is
+  crossed over TLS to AWS public service endpoints authenticated by short-lived
+  Vercel OIDC federation to an IAM role; no AWS resources are made public and
+  no static keys are used. Production deployments that require private
+  networking use Vercel Secure Compute (VPC peering / static egress IPs) or AWS
+  PrivateLink/VPC endpoints; the demo does not claim that topology.
+- **Inference path:** Model calls are brokered by Vercel AI Gateway, which
+  routes to Amazon Bedrock. Prompts and responses therefore transit Vercel's
+  AI Gateway; stored application data stays in AWS. Bedrock provider
+  credentials are configured in AI Gateway, not in the runtime IAM role.
 - **Identity:** enterprise IdP (Okta / Entra / LDAP) to stateless JWT; no
   sticky sessions.
 - **Real-time:** streaming HTTP/SSE for model output. Bidirectional real-time
