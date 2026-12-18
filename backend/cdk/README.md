@@ -82,8 +82,10 @@ npm run backend:cdk:deploy -- \
 
 - `--app-url` determines the Cognito callback URL (`<app-url>/callback`).
 - `--domain-prefix` must be globally unique in the AWS region.
-- `--vercel-team` is the slug from your Vercel team URL. It enables the OIDC
-  provider and runtime role. `--vercel-project` defaults to `proteus-chat`.
+- `--vercel-team` is the slug from your Vercel team URL. It is optional, but
+  required to create the Vercel OIDC provider and runtime IAM role. Without it,
+  no IAM role or `AwsRoleArn` output is created. `--vercel-project` defaults to
+  `proteus-chat`.
 - `--retain-data` changes table, bucket, and user-pool removal policies to
   `RETAIN` and enables DynamoDB deletion protection. Without it, destroy
   deletes the development resources.
@@ -93,6 +95,32 @@ The deploy script bootstraps the account/region, deploys the stack, writes
 with the AWS CLI, and generates the root `.env`. Existing `.env` files are
 backed up first; generated files are mode `0600`. The Cognito client secret is
 not a CloudFormation output.
+
+### Vercel runtime IAM role
+
+The runtime IAM role is created only when `--vercel-team` is supplied. It lets
+Vercel Functions access DynamoDB, S3, and Cognito through Vercel OIDC without
+long-lived AWS access keys. If the option is omitted, the stack creates neither
+the role nor its `AwsRoleArn` output, and the generated `.env` omits
+`AWS_ROLE_ARN`; a Vercel deployment using the DynamoDB data plane cannot access
+its AWS resources in that configuration.
+
+To add the role to an existing backend deployment, redeploy with the app URL,
+Vercel team slug, and project name:
+
+```bash
+npm run backend:cdk:deploy -- \
+  --profile my-profile \
+  --region us-east-1 \
+  --app-url https://www.proteus-chat.com \
+  --vercel-team my-vercel-team \
+  --vercel-project proteus-chat
+```
+
+Use the slug from the Vercel team URL and the actual Vercel project name. The
+deployment then writes the `AwsRoleArn` output and adds `AWS_ROLE_ARN` to the
+generated `.env`. Copy that value into the Vercel project's production
+environment variables and redeploy the application for it to take effect.
 
 For Vercel, add these environment variables from the generated `.env`:
 
