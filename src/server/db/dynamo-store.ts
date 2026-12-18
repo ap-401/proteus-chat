@@ -98,17 +98,22 @@ export class DynamoDbStore implements DataStore {
       expressionValues[":skPrefix"] = options.beginsWith;
       condition += " AND begins_with(#sk, :skPrefix)";
     }
+    const expressionAttributeNames = {
+      ...names,
+      ...(options.index
+        ? { ["#pk"]: options.index === "GSI1" ? "gsi1pk" : "gsi2pk" }
+        : {}),
+    };
     const response = await this.client.send(
       new QueryCommand({
         TableName: this.table,
         IndexName: options.index,
         KeyConditionExpression: condition,
-        ExpressionAttributeNames: {
-          ...(Object.keys(names).length > 0 ? names : {}),
-          ...(options.index
-            ? { ["#pk"]: options.index === "GSI1" ? "gsi1pk" : "gsi2pk" }
-            : {}),
-        },
+        // DynamoDB rejects an empty ExpressionAttributeNames map. Base-table
+        // queries that use neither aliases nor an index must omit the field.
+        ...(Object.keys(expressionAttributeNames).length > 0
+          ? { ExpressionAttributeNames: expressionAttributeNames }
+          : {}),
         ExpressionAttributeValues: expressionValues,
         ScanIndexForward: options.ascending ?? true,
         Limit: options.limit,

@@ -55,8 +55,15 @@ export class FakeDynamoDocumentClient {
     const values = (input.ExpressionAttributeValues ?? {}) as Record<string, unknown>;
     const pkValue = values[":pk"];
     const prefix = values[":skPrefix"];
-    // The store aliases gsi1pk/gsi2pk as #pk.
-    const names = (input.ExpressionAttributeNames ?? {}) as Record<string, string>;
+    const providedNames = input.ExpressionAttributeNames as
+      | Record<string, string>
+      | undefined;
+    // Match the real service's validation: an explicitly supplied empty map is
+    // rejected even though the in-memory implementation could ignore it.
+    if (providedNames !== undefined && Object.keys(providedNames).length === 0) {
+      throw new Error("ValidationException: ExpressionAttributeNames must not be empty");
+    }
+    const names = providedNames ?? {};
     const resolvedPkName = names["#pk"] ?? pkName;
     const ascending = input.ScanIndexForward !== false;
     const limit = input.Limit as number | undefined;
