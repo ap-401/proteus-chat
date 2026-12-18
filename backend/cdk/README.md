@@ -14,6 +14,41 @@ The CDK application creates a **serverless** backend:
 The legacy RDS/VPC implementation has been removed from this stack. The
 simulated local PostgreSQL path remains available for development.
 
+## Set up AWS CDK
+
+This project uses AWS CDK v2. A global CDK CLI installation is not required;
+the npm scripts use the CDK version installed in `backend/cdk`.
+
+1. Install [Node.js](https://nodejs.org/) matching the root project's supported
+   version and the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+2. Authenticate the AWS CLI with an identity allowed to bootstrap and deploy
+   CloudFormation, DynamoDB, S3, Cognito, ECR, and IAM resources. Verify the
+   selected account with `aws sts get-caller-identity`.
+3. Install the CDK application dependencies:
+
+   ```bash
+   npm run backend:cdk:install
+   ```
+
+4. Bootstrap each AWS account and region where the backend will be deployed.
+   The deploy script runs this step automatically, but it can also be run
+   manually when setting up or troubleshooting an environment:
+
+   ```bash
+   cd backend/cdk
+   npx cdk bootstrap aws://123456789012/us-east-1 --profile my-profile
+   ```
+
+   Replace the account ID, region, and profile with the values used for
+   deployment. Bootstrapping creates shared resources in the `CDKToolkit`
+   CloudFormation stack, including an S3 asset bucket and an ECR repository for
+   CDK container assets.
+
+For more information, see the AWS documentation for
+[getting started with the CDK](https://docs.aws.amazon.com/cdk/v2/guide/getting-started.html),
+[configuring the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html),
+and [CDK bootstrapping](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html).
+
 ## Install and deploy
 
 Prerequisites:
@@ -21,6 +56,7 @@ Prerequisites:
 - AWS CLI authenticated with permission to bootstrap and deploy CloudFormation,
   DynamoDB/S3/Cognito/IAM resources.
 - Node.js matching the root project's supported version.
+- CDK dependencies installed with `npm run backend:cdk:install`.
 - A Vercel team/project if you want the runtime role.
 
 ```bash
