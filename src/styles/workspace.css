@@ -359,13 +359,36 @@
   line-height: 1.65;
 }
 
-.message-thread {
-  width: min(100%, 58rem);
+.chat-panel {
+  --chat-content-width: 70rem;
+}
+
+.conversation {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+}
+
+.message-thread {
+  width: min(100%, var(--chat-content-width));
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
   margin: 0 auto;
-  padding: 2rem clamp(1rem, 4vw, 2.5rem) 1.5rem;
+  padding: 2.5rem clamp(1.25rem, 4vw, 3rem) 2rem;
+}
+
+.conversation-scroll-button {
+  position: absolute;
+  z-index: 5;
+  right: 1.25rem;
+  bottom: 1rem;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
 }
 
 .message {
@@ -417,20 +440,38 @@
   font-size: 0.94rem;
   line-height: 1.75;
   overflow-wrap: anywhere;
-.message.user .message-avatar {
-  color: var(--brand-accent);
-  background: color-mix(in srgb, var(--brand-accent) 10%, transparent);
+  white-space: pre-wrap;
+}
+
+.message-thinking {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+
+.message.user {
+  justify-content: flex-end;
 }
 
 .message.user .message-content {
-  padding: 0.85rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--brand-accent) 12%, transparent);
-  border-radius: 0.25rem var(--radius-md) var(--radius-md) var(--radius-md);
-  background: color-mix(in srgb, var(--brand-accent) 7%, transparent);
+  flex: 0 1 auto;
+  max-width: min(78%, 44rem);
+  padding: 0.8rem 1.05rem;
+  border: 1px solid color-mix(in srgb, var(--brand-accent) 14%, transparent);
+  border-radius: var(--radius-md) 0.25rem var(--radius-md) var(--radius-md);
+  background: color-mix(in srgb, var(--brand-accent) 8%, transparent);
+}
+
+.message.user header {
+  justify-content: flex-end;
+  margin-bottom: 0.3rem;
+}
+
+.message.user p {
+  line-height: 1.65;
 }
 
 .chat-error {
-  width: min(calc(100% - 2rem), 53rem);
+  width: min(calc(100% - 2rem), var(--chat-content-width));
   margin: 0 auto 0.75rem;
   color: #b42318;
   background: #fef3f2;
@@ -446,7 +487,7 @@
 }
 
 .composer {
-  width: min(100%, 53rem);
+  width: min(100%, var(--chat-content-width));
   display: flex;
   align-items: flex-end;
   gap: 0.65rem;
@@ -515,6 +556,10 @@
     min-height: 0;
   }
 
+  .message-thread {
+    gap: 1.4rem;
+  }
+
   .workspace-header {
     min-height: 4rem;
     padding: 0.65rem 0.85rem;
@@ -564,6 +609,19 @@
   .conversation-panel.is-open {
     transform: translateX(0);
     visibility: visible;
+  }
+
+  .message {
+    gap: 0.65rem;
+  }
+
+  .message.user .message-content {
+    max-width: 88%;
+  }
+
+  .conversation-scroll-button {
+    right: 0.75rem;
+    bottom: 0.75rem;
   }
 
   .history-scrim {
@@ -620,6 +678,4 @@
   .composer-hint {
     display: none;
   }
-}
-  white-space: pre-wrap;
 }

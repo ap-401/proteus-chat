@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import {
+  ArrowDownIcon,
   ChevronLeftIcon,
   CloseIcon,
   MenuIcon,
@@ -80,12 +81,30 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const messageEndRef = useRef<HTMLDivElement>(null);
+  const [isAtBottom, setIsAtBottom] = useState(true);
+  const messageListRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
+  const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
+    const list = messageListRef.current;
+    if (!list) return;
+    stickToBottomRef.current = true;
+    setIsAtBottom(true);
+    list.scrollTo({ top: list.scrollHeight, behavior });
+  }, []);
+
   useEffect(() => {
-    messageEndRef.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+    if (stickToBottomRef.current) scrollToLatest("auto");
+  }, [messages, scrollToLatest]);
+
+  const handleMessageScroll = useCallback(() => {
+    const list = messageListRef.current;
+    if (!list) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    stickToBottomRef.current = atBottom;
+    setIsAtBottom(atBottom);
+  }, []);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -121,6 +140,8 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     setActiveId(id);
     setMessages(data.messages);
     setModelId(data.conversation.model_id);
+    stickToBottomRef.current = true;
+    setIsAtBottom(true);
   }, []);
 
   const startNewConversation = useCallback(() => {
@@ -138,6 +159,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     }
     setSending(true);
     setError(null);
+    stickToBottomRef.current = true;
     const now = new Date().toISOString();
     const optimisticUser: ChatMessage = {
       id: `local-user-${now}`,
@@ -329,9 +351,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                 <li key={conversation.id}>
                   <button
                     type="button"
-                    className={`conversation-item ${
-                      conversation.id === activeId ? "active" : ""
-                    }`}
+                    className={`conversation-item ${conversation.id === activeId ? "active" : ""}`}
                     aria-current={conversation.id === activeId ? "true" : undefined}
                     onClick={() => openConversationAndCloseHistory(conversation.id)}
                   >
@@ -380,36 +400,59 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
             </div>
           </div>
 
-          <div className="message-list" role="log" aria-live="polite" aria-relevant="additions">
-            {messages.length === 0 ? (
-              <div className="chat-welcome">
-                <span className="chat-welcome-icon" aria-hidden="true">
-                  <SparklesIcon />
-                </span>
-                <h1>How can I help?</h1>
-                <p>Ask a question, explore an idea, or continue a previous conversation.</p>
-              </div>
-            ) : (
-              <div className="message-thread">
-                {messages.map((message) => (
-                  <article key={message.id} className={`message ${message.author}`}>
-                    <div className="message-avatar" aria-hidden="true">
-                      {message.author === "user" ? initials || "You" : <SparklesIcon />}
-                    </div>
-                    <div className="message-content">
-                      <header>
-                        <strong>{message.author === "user" ? "You" : "Assistant"}</strong>
-                        {message.author === "assistant" && message.model_id ? (
-                          <span className="message-model">{message.model_id}</span>
+          <div className="conversation">
+            <div
+              className="message-list"
+              ref={messageListRef}
+              onScroll={handleMessageScroll}
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {messages.length === 0 ? (
+                <div className="chat-welcome">
+                  <span className="chat-welcome-icon" aria-hidden="true">
+                    <SparklesIcon />
+                  </span>
+                  <h1>How can I help?</h1>
+                  <p>Ask a question, explore an idea, or continue a previous conversation.</p>
+                </div>
+              ) : (
+                <div className="message-thread">
+                  {messages.map((message) => (
+                    <article key={message.id} className={`message ${message.author}`}>
+                      {message.author === "assistant" ? (
+                        <div className="message-avatar" aria-hidden="true">
+                          <SparklesIcon />
+                        </div>
+                      ) : null}
+                      <div className="message-content">
+                        {message.author === "assistant" ? (
+                          <header>
+                            <strong>Assistant</strong>
+                            {message.model_id ? (
+                              <span className="message-model">{message.model_id}</span>
+                            ) : null}
+                          </header>
                         ) : null}
-                      </header>
-                      <p>{message.content || (sending ? "Thinking…" : "")}</p>
-                    </div>
-                  </article>
-                ))}
-                <div ref={messageEndRef} />
-              </div>
-            )}
+                        <p className={!message.content && sending ? "message-thinking" : ""}>
+                          {message.content || (sending ? "Thinking…" : "")}
+                        </p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+            {!isAtBottom && messages.length > 0 ? (
+              <IconButton
+                label="Scroll to latest message"
+                className="conversation-scroll-button"
+                onClick={() => scrollToLatest()}
+              >
+                <ArrowDownIcon />
+              </IconButton>
+            ) : null}
           </div>
 
           {error ? (
