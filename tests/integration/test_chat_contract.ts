@@ -146,7 +146,12 @@ describe("contract: POST /api/chat", () => {
     );
     expect(response.status).toBe(200);
     const events = await readSse(response);
-    expect(events.find((e) => e.type === "error")).toBeDefined();
+    const errorEvent = events.find((e) => e.type === "error");
+    expect(errorEvent).toBeDefined();
+    expect(errorEvent?.error).toMatchObject({
+      code: "internal_error",
+      message: "The request could not be completed",
+    });
     const conversationId = response.headers.get("x-conversation-id") as string;
     const messages = await failing.store.listMessages(failing.alice.org_id, conversationId);
     expect(messages).toHaveLength(1);

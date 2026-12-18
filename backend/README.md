@@ -130,7 +130,7 @@ IDP_REDIRECT_URI=http://localhost:3000/callback
 IDP_ORG_ID=default-org
 
 AI_GATEWAY_API_KEY=<your-key>
-AI_GATEWAY_BASE_URL=https://ai-gateway.vercel.sh/v1/ai
+AI_GATEWAY_BASE_URL=https://ai-gateway.vercel.sh/v4/ai
 AI_DEFAULT_MODEL=amazon/nova-pro
 AI_FALLBACK_MODELS=amazon/nova-lite,anthropic/claude-sonnet-4.5
 

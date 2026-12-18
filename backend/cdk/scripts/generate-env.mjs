@@ -79,7 +79,7 @@ const lines = [
   "",
   "# --- Vercel AI Gateway (fill in before chatting) ---",
   `AI_GATEWAY_API_KEY=${envValue(oldEnv.AI_GATEWAY_API_KEY ?? "")}`,
-  "AI_GATEWAY_BASE_URL=https://ai-gateway.vercel.sh/v1/ai",
+  "AI_GATEWAY_BASE_URL=https://ai-gateway.vercel.sh/v4/ai",
   `AI_DEFAULT_MODEL=${envValue(oldEnv.AI_DEFAULT_MODEL ?? "amazon/nova-pro")}`,
   `AI_FALLBACK_MODELS=${envValue(
     oldEnv.AI_FALLBACK_MODELS ?? "amazon/nova-lite,anthropic/claude-sonnet-4.5",

@@ -24,7 +24,7 @@ const envSchema = z.object({
   IDP_REDIRECT_URI: z.string().optional(),
   IDP_ORG_ID: z.string().default("default-org"),
   AI_GATEWAY_API_KEY: z.string().optional(),
-  AI_GATEWAY_BASE_URL: z.string().default("https://ai-gateway.vercel.sh/v1/ai"),
+  AI_GATEWAY_BASE_URL: z.string().default("https://ai-gateway.vercel.sh/v4/ai"),
   AI_DEFAULT_MODEL: z.string().default("amazon/nova-pro"),
   AI_FALLBACK_MODELS: z.string().default(""),
   AWS_REGION: z.string().default("us-east-1"),

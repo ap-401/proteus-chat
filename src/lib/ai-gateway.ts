@@ -66,34 +66,38 @@ const currentTimeTool = tool({
   execute: async () => ({ now: new Date().toISOString() }),
 });
 
-export type GatewayAttempt = (
-  modelId: string,
-  input: StreamChatInput,
-) => Promise<ChatCompletion>;
+export type GatewayAttempt = (modelId: string, input: StreamChatInput) => Promise<ChatCompletion>;
+
+/**
+ * AI SDK 5's gateway endpoint is no longer accepted by AI Gateway for new
+ * teams. AI SDK 7 defaults to /v4/ai; treat the old explicit value as stale
+ * configuration so an env var cannot override the SDK's supported endpoint.
+ */
+const LEGACY_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1/ai";
+const DEFAULT_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v4/ai";
+
+export function resolveGatewayBaseUrl(configured?: string): string {
+  const baseURL = configured?.trim().replace(/\/+$/, "");
+  if (!baseURL || baseURL === LEGACY_GATEWAY_BASE_URL) return DEFAULT_GATEWAY_BASE_URL;
+  return baseURL;
+}
 
 /**
  * Build the AI Gateway reporting tags. Gateway allows at most 10 tags per
  * request; reserve two slots for org and environment and cap feature tags.
  */
-export function buildGatewayTags(
-  attribution: GatewayAttribution,
-  environment: string,
-): string[] {
-  return [
-    ...attribution.tags.slice(0, 8),
-    `org:${attribution.orgId}`,
-    `env:${environment}`,
-  ].slice(0, 10);
+export function buildGatewayTags(attribution: GatewayAttribution, environment: string): string[] {
+  return [...attribution.tags.slice(0, 8), `org:${attribution.orgId}`, `env:${environment}`].slice(
+    0,
+    10,
+  );
 }
 
 export class VercelAiGateway implements AiGateway {
   private readonly fallbacks: string[];
   private readonly attemptOverride?: GatewayAttempt;
 
-  constructor(
-    fallbacks: string[] = config.aiFallbackModels,
-    attemptOverride?: GatewayAttempt,
-  ) {
+  constructor(fallbacks: string[] = config.aiFallbackModels, attemptOverride?: GatewayAttempt) {
     this.fallbacks = fallbacks;
     this.attemptOverride = attemptOverride;
   }
@@ -101,14 +105,11 @@ export class VercelAiGateway implements AiGateway {
   private provider() {
     return createGateway({
       apiKey: config.AI_GATEWAY_API_KEY,
-      baseURL: config.AI_GATEWAY_BASE_URL,
+      baseURL: resolveGatewayBaseUrl(config.AI_GATEWAY_BASE_URL),
     });
   }
 
-  private async streamWithModel(
-    modelId: string,
-    input: StreamChatInput,
-  ): Promise<ChatCompletion> {
+  private async streamWithModel(modelId: string, input: StreamChatInput): Promise<ChatCompletion> {
     const startedAt = Date.now();
     const attribution = input.attribution;
     const result = streamText({

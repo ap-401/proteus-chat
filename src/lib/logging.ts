@@ -7,7 +7,8 @@
  */
 
 const REDACTED = "[redacted]";
-const SENSITIVE_KEY = /(secret|token|password|authorization|cookie|api[-_]?key|email|content|assertion|credential)/i;
+const SENSITIVE_KEY =
+  /(secret|token|password|authorization|cookie|api[-_]?key|email|content|assertion|credential)/i;
 
 export type LogFields = Record<string, unknown>;
 
@@ -45,12 +46,37 @@ export const logger = {
   error: (event: string, fields?: LogFields) => emit("error", event, fields),
 };
 
-/** Audit-safe error description: no stack, no message payload. */
-export function describeError(error: unknown): { name: string; code?: string } {
+/**
+ * Audit-safe error description: no stack, message payload, query strings, or
+ * credentials. The gateway origin/path helps diagnose stale endpoints without
+ * logging provider responses that may contain user data.
+ */
+export function describeError(error: unknown): {
+  name: string;
+  code?: string;
+  statusCode?: number;
+  endpoint?: string;
+} {
   if (error instanceof Error) {
+    const candidate = error as Error & {
+      code?: string;
+      statusCode?: number;
+      url?: string;
+    };
+    let endpoint: string | undefined;
+    if (candidate.url) {
+      try {
+        const url = new URL(candidate.url);
+        endpoint = `${url.origin}${url.pathname}`;
+      } catch {
+        // Ignore malformed provider URLs rather than logging raw values.
+      }
+    }
     return {
       name: error.name,
-      code: (error as { code?: string }).code,
+      code: candidate.code,
+      statusCode: candidate.statusCode,
+      endpoint,
     };
   }
   return { name: "UnknownError" };

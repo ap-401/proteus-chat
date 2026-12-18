@@ -222,6 +222,14 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
         } else if (event.type === "error") {
           const errorEvent = event.error as { message?: string } | undefined;
           setError(errorEvent?.message ?? "The AI response failed. Your message was saved.");
+          // Remove the empty assistant placeholder so a failed turn doesn't
+          // keep rendering a perpetual "Thinking…" message.
+          setMessages((current) => {
+            const last = current[current.length - 1];
+            return last?.author === "assistant" && last.content.length === 0
+              ? current.slice(0, -1)
+              : current;
+          });
         }
       });
       if (conversationId) setActiveId(conversationId);

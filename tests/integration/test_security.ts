@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { POST as chat } from "@/app/api/chat/route";
 import { toErrorResponse } from "@/lib/errors";
-import { redact } from "@/lib/logging";
+import { describeError, redact } from "@/lib/logging";
 import { signSession, verifySession } from "@/lib/auth";
 import { createTestContext, jsonRequest, readSse, requestAs } from "../helpers/context";
 import { GET as listConversations } from "@/app/api/conversations/route";
@@ -34,6 +34,23 @@ describe("security hardening review", () => {
       error: { code: "internal_error", message: "The request could not be completed" },
     });
     expect(JSON.stringify(body)).not.toContain("secret");
+  });
+
+  it("keeps provider error diagnostics safe for logs", () => {
+    const error = Object.assign(new Error("provider echoed sensitive prompt"), {
+      code: "invalid_request_error",
+      statusCode: 400,
+      url: "https://ai-gateway.vercel.sh/v1/ai/language-model?api_key=secret",
+    });
+    const described = describeError(error);
+    expect(described).toEqual({
+      name: "Error",
+      code: "invalid_request_error",
+      statusCode: 400,
+      endpoint: "https://ai-gateway.vercel.sh/v1/ai/language-model",
+    });
+    expect(JSON.stringify(described)).not.toContain("secret");
+    expect(JSON.stringify(described)).not.toContain("sensitive prompt");
   });
 
   it("rejects forged or tampered session tokens", async () => {
