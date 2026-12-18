@@ -82,10 +82,12 @@ npm run backend:cdk:deploy -- \
 
 - `--app-url` determines the Cognito callback URL (`<app-url>/callback`).
 - `--domain-prefix` must be globally unique in the AWS region.
-- `--vercel-team` is the slug from your Vercel team URL. It is optional, but
-  required to create the Vercel OIDC provider and runtime IAM role. Without it,
-  no IAM role or `AwsRoleArn` output is created. `--vercel-project` defaults to
-  `proteus-chat`.
+- `--vercel-team` is the **URL slug**, not the display name, of your Vercel
+  team. It is optional, but required to create the Vercel OIDC provider and
+  runtime IAM role. Without it, no IAM role or `AwsRoleArn` output is created.
+  Using the display name instead of the slug makes the OIDC issuer, audience,
+  and subject invalid and causes STS `AssumeRoleWithWebIdentity` to fail.
+  `--vercel-project` defaults to `proteus-chat`.
 - `--retain-data` changes table, bucket, and user-pool removal policies to
   `RETAIN` and enables DynamoDB deletion protection. Without it, destroy
   deletes the development resources.
