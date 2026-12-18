@@ -10,9 +10,16 @@ import { describeError, logger } from "@/lib/logging";
  * application never hard-wires a provider SDK; model ids are data.
  */
 
+export type AiMessageContent =
+  | string
+  | Array<
+      | { type: "text"; text: string }
+      | { type: "file"; data: Uint8Array; mediaType: string; filename?: string }
+    >;
+
 export interface AiMessage {
-  role: "user" | "assistant" | "system";
-  content: string;
+  role: "user" | "assistant";
+  content: AiMessageContent;
 }
 
 export interface TokenUsage {

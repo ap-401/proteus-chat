@@ -1,4 +1,5 @@
 import type { AuditRecord } from "@/server/models/audit";
+import type { Attachment } from "@/server/models/attachment";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
 import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
@@ -18,6 +19,7 @@ export class InMemoryStore implements DataStore {
   private models = new Map<string, Model>();
   private conversations = new Map<string, Conversation>();
   private messages = new Map<string, Message>();
+  private attachments = new Map<string, Attachment>();
   private brands = new Map<string, BrandConfiguration>();
   private audits = new Map<string, AuditRecord>();
   private usage = new Map<string, UsageRecord>();
@@ -164,6 +166,16 @@ export class InMemoryStore implements DataStore {
       .filter((m) => m.org_id === orgId && m.conversation_id === conversationId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
       .map((m) => ({ ...m }));
+  }
+
+  async createAttachment(attachment: Attachment): Promise<Attachment> {
+    this.attachments.set(attachment.id, { ...attachment });
+    return { ...attachment };
+  }
+
+  async getAttachment(orgId: string, id: string): Promise<Attachment | null> {
+    const attachment = this.attachments.get(id);
+    return attachment && attachment.org_id === orgId ? { ...attachment } : null;
   }
 
   async getBrand(orgId: string): Promise<BrandConfiguration | null> {

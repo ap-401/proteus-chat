@@ -24,6 +24,7 @@ export const GET = route(
         author: m.author,
         content: m.content,
         model_id: m.model_id,
+        attachments: m.attachments ?? [],
         created_at: m.created_at,
       })),
     });

@@ -123,6 +123,27 @@ describe("DynamoDbStore", () => {
     expect(await store.getConversation("org-b", conversationId)).toBeNull();
     expect(await store.listMessages("org-b", conversationId)).toEqual([]);
   });
+
+  it("persists attachment metadata with tenant isolation", async () => {
+    const user = makeUser({ org_id: ORG });
+    await store.createUser(user);
+    const now = new Date().toISOString();
+    const attachment = {
+      id: randomUUID(),
+      org_id: ORG,
+      user_id: user.id,
+      file_name: "notes.txt",
+      content_type: "text/plain",
+      size_bytes: 12,
+      storage_key: `attachments/${ORG}/${user.id}/file`,
+      kind: "text" as const,
+      created_at: now,
+    };
+    await store.createAttachment(attachment);
+
+    expect(await store.getAttachment(ORG, attachment.id)).toEqual(attachment);
+    expect(await store.getAttachment("org-b", attachment.id)).toBeNull();
+  });
   it("stores branding and audit records tenant-scoped", async () => {
     await store.upsertBrand({
       org_id: ORG,

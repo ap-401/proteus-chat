@@ -26,6 +26,47 @@ describe("AI-behavior regression rubric", () => {
     expect(result.assistantMessage.content).toBe("alpha beta gamma");
   });
 
+  it("passes image and text attachments as AI SDK content parts", async () => {
+    const ctx = await createTestContext({ reply: "Seen both." });
+    const imageBytes = new Uint8Array([1, 2, 3, 4]);
+    const image = await ctx.container.attachments.upload(ctx.alice.org_id, ctx.alice.id, {
+      fileName: "chart.png",
+      contentType: "image/png",
+      bytes: imageBytes,
+    });
+    const text = await ctx.container.attachments.upload(ctx.alice.org_id, ctx.alice.id, {
+      fileName: "notes.md",
+      contentType: "text/markdown",
+      bytes: new TextEncoder().encode("# Notes"),
+    });
+
+    const result = await ctx.container.chat.sendMessage({
+      orgId: ctx.alice.org_id,
+      userId: ctx.alice.id,
+      role: "user",
+      modelId: "amazon/nova-pro",
+      message: "Summarize the attachments",
+      attachmentIds: [image.attachment.id, text.attachment.id],
+    });
+
+    expect(result.userMessage.attachments).toHaveLength(2);
+    const content = ctx.gateway.calls[0]?.messages.at(-1)?.content;
+    expect(Array.isArray(content)).toBe(true);
+    expect(content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "file",
+          mediaType: "image/png",
+          filename: "chart.png",
+        }),
+        expect.objectContaining({
+          type: "text",
+          text: expect.stringContaining("Attached file: notes.md"),
+        }),
+      ]),
+    );
+  });
+
   it("surfaces tool calls from the model", async () => {
     const toolCalls = [
       {

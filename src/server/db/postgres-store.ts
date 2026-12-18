@@ -1,6 +1,7 @@
 import { Pool, type QueryResultRow } from "pg";
 import { config } from "@/lib/config";
 import type { AuditRecord } from "@/server/models/audit";
+import type { Attachment } from "@/server/models/attachment";
 import type { BrandConfiguration, ThemeTokens } from "@/server/models/brand-configuration";
 import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
@@ -39,6 +40,19 @@ interface MessageRow extends QueryResultRow {
   author: "user" | "assistant";
   content: string;
   model_id: string | null;
+  attachments: Message["attachments"] | null;
+  created_at: Date | string;
+}
+
+interface AttachmentRow extends QueryResultRow {
+  id: string;
+  org_id: string;
+  user_id: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  storage_key: string;
+  kind: Attachment["kind"];
   created_at: Date | string;
 }
 
@@ -98,6 +112,21 @@ function mapMessage(row: MessageRow): Message {
     author: row.author,
     content: row.content,
     model_id: row.model_id,
+    attachments: row.attachments ?? [],
+    created_at: iso(row.created_at),
+  };
+}
+
+function mapAttachment(row: AttachmentRow): Attachment {
+  return {
+    id: row.id,
+    org_id: row.org_id,
+    user_id: row.user_id,
+    file_name: row.file_name,
+    content_type: row.content_type,
+    size_bytes: Number(row.size_bytes),
+    storage_key: row.storage_key,
+    kind: row.kind,
     created_at: iso(row.created_at),
   };
 }
@@ -311,8 +340,8 @@ export class PostgresStore implements DataStore {
 
   async createMessage(message: Message): Promise<Message> {
     const { rows } = await this.pool.query<MessageRow>(
-      `INSERT INTO messages (id, conversation_id, org_id, author, content, model_id, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      `INSERT INTO messages (id, conversation_id, org_id, author, content, model_id, attachments, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [
         message.id,
         message.conversation_id,
@@ -320,6 +349,7 @@ export class PostgresStore implements DataStore {
         message.author,
         message.content,
         message.model_id,
+        JSON.stringify(message.attachments ?? []),
         message.created_at,
       ],
     );
@@ -333,6 +363,35 @@ export class PostgresStore implements DataStore {
       [orgId, conversationId],
     );
     return rows.map(mapMessage);
+  }
+
+  async createAttachment(attachment: Attachment): Promise<Attachment> {
+    const { rows } = await this.pool.query<AttachmentRow>(
+      `INSERT INTO attachments (
+         id, org_id, user_id, file_name, content_type, size_bytes,
+         storage_key, kind, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [
+        attachment.id,
+        attachment.org_id,
+        attachment.user_id,
+        attachment.file_name,
+        attachment.content_type,
+        attachment.size_bytes,
+        attachment.storage_key,
+        attachment.kind,
+        attachment.created_at,
+      ],
+    );
+    return mapAttachment(rows[0]);
+  }
+
+  async getAttachment(orgId: string, id: string): Promise<Attachment | null> {
+    const { rows } = await this.pool.query<AttachmentRow>(
+      "SELECT * FROM attachments WHERE org_id = $1 AND id = $2",
+      [orgId, id],
+    );
+    return rows[0] ? mapAttachment(rows[0]) : null;
   }
 
   async getBrand(orgId: string): Promise<BrandConfiguration | null> {

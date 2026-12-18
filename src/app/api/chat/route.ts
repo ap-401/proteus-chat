@@ -1,4 +1,5 @@
 import { authenticate, route, toErrorBody } from "@/lib/auth-route-helpers";
+import { ValidationError } from "@/lib/errors";
 import { describeError, logger } from "@/lib/logging";
 import { requireString, optionalString, readJsonBody } from "@/lib/http";
 import { getContainer } from "@/server/container";
@@ -23,8 +24,18 @@ export const POST = route(async (request: Request) => {
   const context = await authenticate(request, store);
   const body = await readJsonBody(request);
   const modelId = requireString(body, "model_id", { maxLength: 200 });
-  const message = requireString(body, "message", { maxLength: 16_000 });
+  const message = requireString(body, "message", { maxLength: 16_000, allowEmpty: true });
   const conversationId = optionalString(body, "conversation_id");
+  const rawAttachmentIds = body.attachment_ids;
+  if (rawAttachmentIds !== undefined && !Array.isArray(rawAttachmentIds)) {
+    throw new ValidationError("Field 'attachment_ids' must be an array");
+  }
+  const attachmentIds = (rawAttachmentIds ?? []).map((value) => {
+    if (typeof value !== "string") {
+      throw new ValidationError("Attachment IDs must be strings");
+    }
+    return value;
+  });
 
   const prepared = await chat.prepare({
     orgId: context.orgId,
@@ -33,6 +44,7 @@ export const POST = route(async (request: Request) => {
     conversationId,
     modelId,
     message,
+    attachmentIds,
   });
 
   const stream = new ReadableStream<Uint8Array>({

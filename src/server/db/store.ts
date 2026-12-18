@@ -1,4 +1,5 @@
 import type { AuditRecord } from "@/server/models/audit";
+import type { Attachment } from "@/server/models/attachment";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
 import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
@@ -47,6 +48,10 @@ export interface DataStore {
   // Messages
   createMessage(message: Message): Promise<Message>;
   listMessages(orgId: string, conversationId: string): Promise<Message[]>;
+
+  // Attachments
+  createAttachment(attachment: Attachment): Promise<Attachment>;
+  getAttachment(orgId: string, id: string): Promise<Attachment | null>;
 
   // Brand configuration
   getBrand(orgId: string): Promise<BrandConfiguration | null>;

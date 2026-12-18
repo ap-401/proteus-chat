@@ -6,6 +6,7 @@ import {
 } from "@/lib/auth/directory";
 import { getStore, type DataStore } from "@/server/db";
 import { AdminService } from "./services/admin-service";
+import { AttachmentService } from "./services/attachment-service";
 import { AuditService } from "./services/audit-service";
 import { BrandingService } from "./services/branding-service";
 import { ChatService } from "./services/chat-service";
@@ -21,6 +22,7 @@ export interface Container {
   storage: ObjectStorage;
   directory: IdentityDirectory;
   audit: AuditService;
+  attachments: AttachmentService;
   chat: ChatService;
   conversations: ConversationService;
   branding: BrandingService;
@@ -54,13 +56,15 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
   const storage = overrides.storage ?? lazyStorage;
   const directory = overrides.directory ?? lazyDirectory;
   const audit = new AuditService(store);
+  const attachments = new AttachmentService(store, storage);
   return {
     store,
     gateway,
     storage,
     directory,
     audit,
-    chat: new ChatService({ store, gateway, audit }),
+    attachments,
+    chat: new ChatService({ store, gateway, audit, attachments }),
     conversations: new ConversationService(store),
     branding: new BrandingService(store, storage, audit),
     admin: new AdminService(store, audit, directory),

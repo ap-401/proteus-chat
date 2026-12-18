@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { MessageAttachment } from "@/server/models/attachment";
+import { formatAttachmentSize, MAX_ATTACHMENT_BYTES } from "@/server/models/attachment";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
 import { themeToCssVariables } from "@/server/models/brand-configuration";
 import type { Model } from "@/server/models/model";
@@ -12,8 +14,10 @@ import {
   ArrowDownIcon,
   ChevronLeftIcon,
   CloseIcon,
+  FileIcon,
   MenuIcon,
   MessageIcon,
+  PaperclipIcon,
   PlusIcon,
   SendIcon,
   SparklesIcon,
@@ -31,8 +35,45 @@ interface ChatMessage {
   author: "user" | "assistant";
   content: string;
   model_id: string | null;
+  attachments?: MessageAttachment[];
   created_at: string;
 }
+
+interface PendingAttachment extends MessageAttachment {
+  uploading?: boolean;
+  localPreviewUrl?: string;
+}
+
+const ACCEPTED_ATTACHMENTS = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "application/xml",
+  ".txt",
+  ".md",
+  ".csv",
+  ".json",
+  ".xml",
+  ".yaml",
+  ".yml",
+  ".html",
+  ".css",
+  ".js",
+  ".ts",
+  ".tsx",
+  ".jsx",
+  ".py",
+  ".java",
+  ".go",
+  ".rs",
+  ".sql",
+  ".log",
+].join(",");
 
 export interface ChatWorkspaceProps {
   user: { displayName: string; role: "user" | "power_user" | "admin" };
@@ -78,6 +119,8 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
       : (props.models[0]?.id ?? "");
   });
   const [input, setInput] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [uploadingAttachments, setUploadingAttachments] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -85,6 +128,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
   const messageListRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
     const list = messageListRef.current;
@@ -150,9 +194,94 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     setError(null);
   }, []);
 
+  const removePendingAttachment = useCallback((id: string) => {
+    setPendingAttachments((current) => {
+      const removed = current.find((attachment) => attachment.id === id);
+      if (removed?.localPreviewUrl) URL.revokeObjectURL(removed.localPreviewUrl);
+      return current.filter((attachment) => attachment.id !== id);
+    });
+  }, []);
+
+  const uploadFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      setError(null);
+      const availableSlots = Math.max(0, 5 - pendingAttachments.length);
+      const selected = files.slice(0, availableSlots);
+      if (files.length > availableSlots) {
+        setError("You can attach up to 5 files per message.");
+      }
+
+      for (const file of selected) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          setError(
+            `${file.name} is too large. Attachments must be ${
+              Math.floor(MAX_ATTACHMENT_BYTES / 1_000_000)
+            } MB or smaller.`,
+          );
+          continue;
+        }
+
+        const localId = `local-file-${crypto.randomUUID()}`;
+        const localPreviewUrl = file.type.startsWith("image/")
+          ? URL.createObjectURL(file)
+          : undefined;
+        setPendingAttachments((current) => [
+          ...current,
+          {
+            id: localId,
+            file_name: file.name,
+            content_type: file.type || "application/octet-stream",
+            size_bytes: file.size,
+            kind: file.type.startsWith("image/") ? "image" : "text",
+            url: "",
+            uploading: true,
+            localPreviewUrl,
+          },
+        ]);
+        setUploadingAttachments(true);
+
+        try {
+          const form = new FormData();
+          form.set("file", file);
+          const response = await fetch("/api/attachments", {
+            method: "POST",
+            body: form,
+          });
+          const data = (await response.json()) as {
+            attachment?: MessageAttachment;
+            error?: { message?: string };
+          };
+          if (!response.ok || !data.attachment) {
+            throw new Error(data.error?.message ?? `Could not upload ${file.name}.`);
+          }
+          setPendingAttachments((current) =>
+            current.map((attachment) =>
+              attachment.id === localId
+                ? { ...data.attachment!, uploading: false, localPreviewUrl }
+                : attachment,
+            ),
+          );
+        } catch (uploadError) {
+          setPendingAttachments((current) =>
+            current.filter((attachment) => attachment.id !== localId),
+          );
+          if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+          setError(
+            uploadError instanceof Error ? uploadError.message : `Could not upload ${file.name}.`,
+          );
+        } finally {
+          setUploadingAttachments(false);
+        }
+      }
+    },
+    [pendingAttachments.length],
+  );
+
   const sendMessage = useCallback(async () => {
     const text = input.trim();
-    if (!text || sending) return;
+    const attachmentsToSend = pendingAttachments.filter((attachment) => !attachment.uploading);
+    if ((!text && attachmentsToSend.length === 0) || sending || uploadingAttachments) return;
     if (!modelId) {
       setError("No AI model is available.");
       return;
@@ -166,6 +295,14 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
       author: "user",
       content: text,
       model_id: null,
+      attachments: attachmentsToSend.map((attachment) => ({
+        id: attachment.id,
+        file_name: attachment.file_name,
+        content_type: attachment.content_type,
+        size_bytes: attachment.size_bytes,
+        kind: attachment.kind,
+        url: attachment.url,
+      })),
       created_at: now,
     };
     const assistantPlaceholder: ChatMessage = {
@@ -177,6 +314,8 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     };
     setMessages((current) => [...current, optimisticUser, assistantPlaceholder]);
     setInput("");
+    setPendingAttachments([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
 
     try {
       const response = await fetch("/api/chat", {
@@ -186,6 +325,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
           conversation_id: activeId ?? undefined,
           model_id: modelId,
           message: text,
+          attachment_ids: attachmentsToSend.map((attachment) => attachment.id),
         }),
       });
 
@@ -239,7 +379,15 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
     } finally {
       setSending(false);
     }
-  }, [activeId, input, modelId, refreshConversations, sending]);
+  }, [
+    activeId,
+    input,
+    modelId,
+    pendingAttachments,
+    refreshConversations,
+    sending,
+    uploadingAttachments,
+  ]);
 
   const signOut = useCallback(async () => {
     await fetch("/sign-out", { method: "POST" });
@@ -446,6 +594,40 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                         <p className={!message.content && sending ? "message-thinking" : ""}>
                           {message.content || (sending ? "Thinking…" : "")}
                         </p>
+                        {message.attachments && message.attachments.length > 0 ? (
+                          <ul className="message-attachments">
+                            {message.attachments.map((attachment) => (
+                              <li key={attachment.id}>
+                                <a
+                                  className="attachment-chip"
+                                  href={attachment.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  {attachment.kind === "image" ? (
+                                    // Authenticated same-origin image preview.
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      className="attachment-thumb"
+                                      src={attachment.url}
+                                      alt=""
+                                    />
+                                  ) : (
+                                    <span className="attachment-file-icon" aria-hidden="true">
+                                      <FileIcon />
+                                    </span>
+                                  )}
+                                  <span className="attachment-meta">
+                                    <span className="attachment-name">{attachment.file_name}</span>
+                                    <span className="attachment-size">
+                                      {formatAttachmentSize(attachment.size_bytes)}
+                                    </span>
+                                  </span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
                     </article>
                   ))}
@@ -470,6 +652,44 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
           ) : null}
 
           <div className="composer-area">
+            {pendingAttachments.length > 0 ? (
+              <ul className="composer-attachments" aria-label="Files to attach">
+                {pendingAttachments.map((attachment) => (
+                  <li key={attachment.id} className="composer-attachment">
+                    {attachment.localPreviewUrl ? (
+                      // Local object URL preview; no upload occurs until send.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        className="attachment-thumb"
+                        src={attachment.localPreviewUrl}
+                        alt=""
+                      />
+                    ) : (
+                      <span className="attachment-file-icon" aria-hidden="true">
+                        <FileIcon />
+                      </span>
+                    )}
+                    <span className="attachment-meta">
+                      <span className="attachment-name">{attachment.file_name}</span>
+                      <span className="attachment-size">
+                        {attachment.uploading
+                          ? "Uploading…"
+                          : formatAttachmentSize(attachment.size_bytes)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="attachment-remove"
+                      aria-label={`Remove ${attachment.file_name}`}
+                      onClick={() => removePendingAttachment(attachment.id)}
+                      disabled={attachment.uploading}
+                    >
+                      <CloseIcon />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <form
               className="composer"
               onSubmit={(event) => {
@@ -477,6 +697,26 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                 void sendMessage();
               }}
             >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPTED_ATTACHMENTS}
+                className="visually-hidden"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  void uploadFiles(files);
+                  event.target.value = "";
+                }}
+              />
+              <IconButton
+                label="Attach files"
+                className="composer-attach"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={sending || pendingAttachments.length >= 5}
+              >
+                <PaperclipIcon />
+              </IconButton>
               <label htmlFor="message-input" className="visually-hidden">
                 Message
               </label>
@@ -485,7 +725,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                 id="message-input"
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
-                placeholder="Message your workspace…"
+                placeholder="Message or attach files…"
                 rows={1}
                 disabled={sending}
                 onKeyDown={(event) => {
@@ -499,7 +739,11 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                 label={sending ? "Sending message" : "Send message"}
                 className="composer-send"
                 type="submit"
-                disabled={sending || input.trim().length === 0}
+                disabled={
+                  sending ||
+                  uploadingAttachments ||
+                  (input.trim().length === 0 && pendingAttachments.length === 0)
+                }
               >
                 {sending ? <span className="ui-spinner" /> : <SendIcon />}
               </IconButton>

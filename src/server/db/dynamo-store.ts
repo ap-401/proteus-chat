@@ -11,6 +11,7 @@ import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import { awsSdkCredentials, requireDynamoTable } from "@/lib/aws-credentials";
 import { config } from "@/lib/config";
 import type { AuditRecord } from "@/server/models/audit";
+import type { Attachment } from "@/server/models/attachment";
 import type { BrandConfiguration } from "@/server/models/brand-configuration";
 import type { Conversation } from "@/server/models/conversation";
 import type { Message } from "@/server/models/message";
@@ -166,6 +167,21 @@ export class DynamoDbStore implements DataStore {
       author: item.author as Message["author"],
       content: item.content as string,
       model_id: (item.model_id as string | null) ?? null,
+      attachments: (item.attachments as Message["attachments"]) ?? [],
+      created_at: item.created_at as string,
+    };
+  }
+
+  private mapAttachment(item: Item): Attachment {
+    return {
+      id: item.id as string,
+      org_id: item.org_id as string,
+      user_id: item.user_id as string,
+      file_name: item.file_name as string,
+      content_type: item.content_type as string,
+      size_bytes: Number(item.size_bytes),
+      storage_key: item.storage_key as string,
+      kind: item.kind as Attachment["kind"],
       created_at: item.created_at as string,
     };
   }
@@ -409,6 +425,23 @@ export class DynamoDbStore implements DataStore {
       .filter((item) => item.entity === MESSAGE)
       .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
       .map((item) => this.mapMessage(item));
+  }
+
+  // ----- Attachments -----
+
+  async createAttachment(attachment: Attachment): Promise<Attachment> {
+    await this.put({
+      pk: orgPrefix(attachment.org_id),
+      sk: `ATTACHMENT#${attachment.id}`,
+      entity: "ATTACHMENT",
+      ...attachment,
+    });
+    return { ...attachment };
+  }
+
+  async getAttachment(orgId: string, id: string): Promise<Attachment | null> {
+    const item = await this.get(orgPrefix(orgId), `ATTACHMENT#${id}`, true);
+    return item && item.org_id === orgId ? this.mapAttachment(item) : null;
   }
 
   // ----- Brand -----

@@ -1,18 +1,21 @@
 import { randomUUID } from "node:crypto";
-import type { AiGateway, ChatCompletion, AiMessage } from "@/lib/ai-gateway";
+import type { AiGateway, ChatCompletion, AiMessage, AiMessageContent } from "@/lib/ai-gateway";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { Role } from "@/lib/auth/roles";
 import type { DataStore } from "@/server/db/store";
+import { MAX_ATTACHMENT_TEXT_CHARS, MAX_ATTACHMENTS_PER_MESSAGE } from "@/server/models/attachment";
 import { deriveTitle, isOwnedBy, type Conversation } from "@/server/models/conversation";
 import { canUseModel, isModelAvailable } from "@/server/models/model";
 import type { Message } from "@/server/models/message";
 import { currentPeriod, usageLimitsFor } from "@/server/models/usage";
+import type { AttachmentService } from "./attachment-service";
 import type { AuditService } from "./audit-service";
 
 export interface ChatServiceDeps {
   store: DataStore;
   gateway: AiGateway;
   audit: AuditService;
+  attachments?: Pick<AttachmentService, "resolveForMessage">;
   /** Injectable for tests; defaults to the role-based policy. */
   usageLimitsFor?: (
     role: Role,
@@ -27,6 +30,7 @@ export interface SendMessageInput {
   conversationId?: string;
   modelId: string;
   message: string;
+  attachmentIds?: string[];
   onToken?: (token: string) => void;
 }
 
@@ -48,6 +52,55 @@ export interface SendMessageResult {
 }
 
 const MAX_MESSAGE_LENGTH = 16_000;
+
+interface ResolvedAttachment {
+  attachment: {
+    id: string;
+    file_name: string;
+    content_type: string;
+    kind: "image" | "text";
+  };
+  bytes: Uint8Array;
+}
+
+/**
+ * Turn persisted user attachments into AI SDK message parts. Images are passed
+ * as multimodal file parts; text-based documents are inlined as clearly
+ * delimited text so models that do not support file parts can still use them.
+ */
+export function buildUserContent(
+  text: string,
+  attachments: ResolvedAttachment[],
+): AiMessageContent {
+  if (attachments.length === 0) return text;
+
+  const parts: Array<
+    | { type: "text"; text: string }
+    | { type: "file"; data: Uint8Array; mediaType: string; filename?: string }
+  > = [];
+  if (text.length > 0) parts.push({ type: "text", text });
+
+  for (const { attachment, bytes } of attachments) {
+    if (attachment.kind === "image") {
+      parts.push({
+        type: "file",
+        data: bytes,
+        mediaType: attachment.content_type,
+        filename: attachment.file_name,
+      });
+      continue;
+    }
+
+    const decoded = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    const truncated = decoded.slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+    const suffix = decoded.length > MAX_ATTACHMENT_TEXT_CHARS ? "\n[truncated]" : "";
+    parts.push({
+      type: "text",
+      text: `\n\n--- Attached file: ${attachment.file_name} ---\n${truncated}${suffix}`,
+    });
+  }
+  return parts;
+}
 
 export class ChatService {
   constructor(private readonly deps: ChatServiceDeps) {}
@@ -73,6 +126,7 @@ export class ChatService {
   private async resolveConversation(
     input: { orgId: string; userId: string; conversationId?: string; message: string },
     modelId: string,
+    attachmentNames: string[] = [],
   ): Promise<Conversation> {
     if (input.conversationId) {
       const existing = await this.deps.store.getConversation(input.orgId, input.conversationId);
@@ -102,7 +156,7 @@ export class ChatService {
       id: randomUUID(),
       org_id: input.orgId,
       user_id: input.userId,
-      title: deriveTitle(input.message),
+      title: deriveTitle(input.message || attachmentNames[0] || "Attachment"),
       model_id: modelId,
       created_at: now,
       updated_at: now,
@@ -115,16 +169,34 @@ export class ChatService {
    */
   async prepare(input: SendMessageInput): Promise<PreparedTurn> {
     const content = input.message.trim();
-    if (content.length === 0) {
+    const requestedAttachmentIds = input.attachmentIds ?? [];
+    if (content.length === 0 && requestedAttachmentIds.length === 0) {
       throw new ValidationError("Message cannot be empty");
     }
     if (content.length > MAX_MESSAGE_LENGTH) {
       throw new ValidationError("Message is too long", "message_too_long");
     }
+    if (requestedAttachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      throw new ValidationError(
+        `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message`,
+        "too_many_attachments",
+      );
+    }
 
     const modelId = await this.resolveModel(input.modelId, input.role);
     await this.assertWithinUsageLimits(input.orgId, input.userId, input.role);
-    const conversation = await this.resolveConversation(input, modelId);
+    const resolvedAttachments = this.deps.attachments
+      ? await this.deps.attachments.resolveForMessage(
+          input.orgId,
+          input.userId,
+          requestedAttachmentIds,
+        )
+      : [];
+    const conversation = await this.resolveConversation(
+      input,
+      modelId,
+      resolvedAttachments.map(({ attachment }) => attachment.file_name),
+    );
 
     const userMessage: Message = {
       id: randomUUID(),
@@ -133,6 +205,14 @@ export class ChatService {
       author: "user",
       content,
       model_id: null,
+      attachments: resolvedAttachments.map(({ attachment }) => ({
+        id: attachment.id,
+        file_name: attachment.file_name,
+        content_type: attachment.content_type,
+        size_bytes: attachment.size_bytes,
+        kind: attachment.kind,
+        url: `/api/attachments/${attachment.id}`,
+      })),
       created_at: new Date().toISOString(),
     };
     await this.deps.store.createMessage(userMessage);
@@ -174,10 +254,32 @@ export class ChatService {
 
   async execute(prepared: PreparedTurn, onToken?: (token: string) => void) {
     const history = await this.deps.store.listMessages(prepared.orgId, prepared.conversation.id);
-    const messages: AiMessage[] = history.map((m) => ({
-      role: m.author === "assistant" ? "assistant" : "user",
-      content: m.content,
-    }));
+    const attachmentIds = history.flatMap((message) =>
+      message.author === "user"
+        ? (message.attachments ?? []).map((attachment) => attachment.id)
+        : [],
+    );
+    const resolved = this.deps.attachments
+      ? await this.deps.attachments.resolveForMessage(
+          prepared.orgId,
+          prepared.userId,
+          attachmentIds,
+        )
+      : [];
+    const byId = new Map(resolved.map((item) => [item.attachment.id, item]));
+
+    const messages: AiMessage[] = history.map((message) => {
+      if (message.author === "assistant") {
+        return { role: "assistant", content: message.content };
+      }
+      const messageAttachments = (message.attachments ?? [])
+        .map((attachment) => byId.get(attachment.id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+      return {
+        role: "user",
+        content: buildUserContent(message.content, messageAttachments),
+      };
+    });
 
     // Provider degradation fails over inside the gateway; the persisted
     // conversation and user message remain intact (contracts §2).

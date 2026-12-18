@@ -538,6 +538,143 @@
   background: color-mix(in srgb, var(--brand-accent) 90%, #000000);
 }
 
+.message-attachments,
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  list-style: none;
+}
+
+.message-attachments {
+  margin-top: 0.65rem;
+}
+
+.attachment-chip,
+.composer-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  text-decoration: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.attachment-chip {
+  padding: 0.4rem 0.65rem 0.4rem 0.4rem;
+}
+
+.attachment-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.attachment-thumb,
+.attachment-file-icon {
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+}
+
+.attachment-thumb {
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.attachment-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 9%, transparent);
+}
+
+.attachment-file-icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.attachment-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.1rem;
+}
+
+.attachment-name {
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14rem;
+}
+
+.attachment-size {
+  color: var(--text-tertiary);
+  font-size: 0.68rem;
+}
+
+.composer-attachments {
+  width: min(100%, var(--chat-content-width));
+  margin: 0 auto 0.6rem;
+}
+
+.composer-attachment {
+  padding: 0.35rem 0.45rem;
+}
+
+.attachment-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.attachment-remove:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--surface-muted);
+}
+
+.attachment-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.attachment-remove svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.composer-attach {
+  flex: 0 0 auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.composer-attach:hover:not(:disabled) {
+  color: var(--brand-accent);
+  border-color: var(--border-default);
+  background: var(--surface-muted);
+}
+
 .composer-hint {
   margin: 0.5rem auto 0;
   color: var(--text-tertiary);
